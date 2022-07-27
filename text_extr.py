@@ -1,0 +1,488 @@
+#!/usr/bin/python3
+import sys,re,os
+import copy
+import traceback
+from enum import Enum
+from collections import namedtuple, OrderedDict
+from typing import List
+
+# Tool to extract Text based on a template from Markdown
+# pandoc document.docx -o document.md
+
+# export DEBUG=1 for logging to stderr
+if os.environ.get("DEBUG", 0) == "1":
+    def log(*msg):
+        print(*msg, file=sys.stderr)
+else:
+    def log(*msg):
+        pass
+
+def die(*msg):
+    print("--Stacktrace--", file=sys.stderr)
+    traceback.print_exc()
+    print("--------------", file=sys.stderr)
+    print(*msg, file=sys.stderr)
+    sys.exit(-1)
+
+
+class TmplClass:
+    # debug
+    #def __repr__(self):
+    #    return str(self.__dict__)
+
+    def _class_props(self):
+        return [i for i in self.__class__.__dict__.keys() if i[:1] != '_']
+
+    def __init__(self):
+        for k in self._class_props():
+            setattr(self, k, copy.deepcopy(getattr(self.__class__, k)))
+
+
+class Testcase(TmplClass):
+    test_nr = "1"
+    test_name = ""
+    purpose = ""
+    pre_conditions = ""
+    exec_steps = ""
+    exp_results = ""
+    evidence_form = ""
+
+class Section(TmplClass):
+    section_nr = ""
+    section_title = ""
+    req_name = ""
+    req_ref = ""
+    req_desc = ""
+    sec_obj_refs = ""
+    thread_refs = ""
+    testcase = [] # type: List[Testcase]
+    _type_testcase = Testcase
+
+class Document(TmplClass):
+    # identifier must match PE descriptor (singular)
+    section = [] # type: List[Section]
+    _type_section = Section
+
+
+
+class SCAS_Parser(object):
+    PE = namedtuple("ParserEntry", "etype rgx multiline")
+    strip_pfx = "> "
+    rpfx = "[" +strip_pfx+ "]*"
+    # Empty match group -> parser action, no data
+    # Type is to be used for the first empty match-group
+    entries = [
+        PE(Section, rpfx + r"(?P<section>)^.*?#{3,5} (?P<section_nr>[.0-9]+) (?P<section_title>.?[^\{,\n,\r]+)", False),
+        PE(None, r"(?P<multiline_end>)^##", False),
+        PE(None, rpfx + r"[*]+Requirement Name[:*]+ (?P<req_name>.+)", False),
+        PE(None, rpfx + r"[*]+Requirement Reference[:*]+ (?P<req_ref>.+)", True),
+        PE(None, rpfx + r"[*]+Requirement Description[:*]+(?P<req_desc>.*)", True),
+        PE(None, rpfx + r"[*]+Threat References[:*]+(?P<thread_refs>.*)", True),
+        PE(Testcase, rpfx + r"(?P<testcase>)[*]+Test Case (?P<test_nr>\d+).*", False),
+        PE(Testcase, rpfx + r"(?P<testcase>)[*]+Test Case[:*]+.*", False),
+        PE(None, rpfx + r"[*]+Test Name[:*]+ (?P<test_name>.+)", False),
+        PE(None, rpfx + r"[*]+Security Objective References[:*]+ (?P<sec_obj_refs>.*)", True),
+        PE(None, rpfx + r"[*]+Purpose[:*]+(?P<purpose>.*)", True),
+        PE(None, rpfx + r"[*]+Procedure and execution steps[:*]+.*", False),
+        PE(None, rpfx + r"(?P<pre_conditions>)[*]+Pre-Conditions[:*]+.*", True),
+        PE(None, rpfx + r"(?P<exec_steps>)[*]+Execution Steps[:*]+.*", True),
+        PE(None, rpfx + r"(?P<exp_results>)[*]+Expected Results[:*]+.*", True),
+        PE(None, rpfx + r"(?P<evidence_form>)[*]+Expected format of evidence[:*]+.*", True)
+    ]
+
+    def __init__(self):
+        self.multiline = None
+        self.multiline_text = []
+        self.doc = Document()
+
+    def start_multiline(self, desc, val):
+        self.multiline = desc # note started identifier
+        if val:
+            self.multiline_text = [val]
+
+    def end_multiline(self, desc, val):
+        ml_desc = self.multiline
+        ml_text = self.multiline_text
+
+        # remove leading and ending empty lines
+        while ml_text and len(ml_text[0]) == 0:
+            ml_text.pop(0)
+
+        while ml_text and len(ml_text[-1]) == 0:
+            ml_text.pop(-1)
+
+        # replace empty lines with 2<br>
+        ml_text = ["<br>"*2 if len(i) == 0 else i for i in ml_text]
+        ml_text = "  ".join(ml_text)
+        self.multiline = None
+        self.multiline_text = []
+        return (ml_desc, ml_text)
+
+
+    def parse_line(self, l):
+        """returns True for each consumed line"""
+        for etype, rgx, ml in self.entries:
+            #cur_item = None
+            try:
+                #match checks RE if matches from beginning of line!
+                if (mr := re.match(rgx, l, flags=re.IGNORECASE)):
+                    mgroups = list(mr.groupdict().keys())
+                    last_idx = len(mgroups) -1
+
+                    # iterate match-groups
+                    for i,desc in enumerate(mgroups):
+                        m_val = mr.group(desc)
+                        try:
+                            # finish multiline item if terminated by new descriptor
+                            if self.multiline and self.multiline != desc:
+                                (ml_desc, ml_text) = self.end_multiline(desc, m_val)
+                                log("_%s_ML: %s" % (ml_desc, ml_text))
+                                append_item(self.doc, ml_desc, ml_text)
+
+                            # start a new multiline (multiline descriptor can only be the last per line)
+                            if ml and i == last_idx:
+                                self.start_multiline(desc, m_val)
+                            else:
+                                # create new object of etype (empty descriptor as first match_group)
+                                if i == 0 and m_val == '' and etype:
+                                    cur_item = etype()
+                                    append_item(self.doc, desc, cur_item)
+
+                                # adding regular string - item
+                                elif "multiline_end" != desc and m_val:
+                                    log("_%s_: %s" % (desc, m_val))
+                                    append_item(self.doc, desc, m_val)
+                                else:
+                                    NameError("Parsing Error for: desc:%s val:%s" % (desc, m_val))
+                        except LookupError as e2:
+                            raise NameError("Processing Error", e2, "for element:", desc)
+
+                    return True
+            except Exception as e:
+                raise NameError("Parsing Error for regexp: %s\n  Error:" % rgx, e)
+
+        return False
+
+    def parse_file(self, doc_file):
+        with open(doc_file, "r") as f:
+            for i,l in enumerate(f.readlines()):
+                l = md_unescape(l[:-1])
+                #log(("+ " if self.multiline else ". ") + l)
+
+                try:
+                    if self.parse_line(l):
+                        continue # line was consumed
+                except NameError as e:
+                    die("Error for line: " + l, e)
+
+                if self.multiline != None:
+                    self.multiline_text.append(l.strip(self.strip_pfx))
+
+def md_unescape(s):
+    s = s.replace("<br>", "\n")
+    s = s.replace("\)", ".")
+    escaped = '_"[].-'
+    for l in escaped:
+        s = s.replace('\\'+l, l)
+    double_escaped = '\';<>*~'
+    for l in double_escaped:
+        s = s.replace('\\\\'+l, l)
+    s = s.replace("NOTE", "> NOTE")
+    s = '\n'.join([line.strip() for line in s.splitlines()])
+    return s
+
+
+def debug_tree(o, level=0):
+    """print object-tree for debugging"""
+
+    indent = '  '*level
+    for a in [i for i in o.__dict__.keys() if i[:1] != '_']:
+        av = getattr(o,a)
+        if isinstance(av, list):
+            print(indent + a + ' [')
+            for j in av:
+                debug_tree(j, level+1)
+            print(indent + ']')
+        else:
+            print(indent + a, "=", av)
+    print(indent + '--')
+
+def tree2table_header(node, key_filter=None):
+    """ tree2table_header returns a header list based on the object-model
+    """
+    attr = OrderedDict()
+    childs = OrderedDict()
+    for a,v in [(i, getattr(node,i)) for i in node.__class__.__dict__.keys() if i[:1] != '_']:
+            if isinstance(v, list):
+                childs[a] = [getattr(node, "_type_" + a)()] # create one-elem list of _type_X
+            elif not key_filter or a in key_filter:
+                attr[a] = v
+
+    if childs:
+        # only search first element
+        first_key = [i for i in childs.keys()][0]
+        if not childs[first_key]:
+            raise NameError("no childs-entries for node:", node)
+        return [i for i in attr] + tree2table_header(childs[first_key][0], key_filter=key_filter)
+    else:
+        return [k for k in attr]
+
+
+def tree2table(node, key_filter=None):
+    attr = OrderedDict()
+    childs = OrderedDict()
+    for a,v in [ (i, getattr(node,i)) for i in node.__dict__.keys() if i[:1] != '_']:
+            if isinstance(v, list):
+                childs[a] = v
+            elif not key_filter or a in key_filter:
+                attr[a] = v
+
+    if childs:
+        c_attr_vals = [i for i in attr.values()]
+        res = []
+        for k,v in childs.items():
+            for l in v:
+                node_vals = c_attr_vals + tree2table(l, key_filter=key_filter)
+                if len(node_vals) > 0 and not isinstance(node_vals[0], list):
+                    res.append(node_vals)
+                else:
+                    res.extend(node_vals)
+            log("values:", res)
+        return res
+    else:
+        return [str(v) for v in attr.values()]
+
+
+class MarkdownFlavour(Enum):
+    MARKDOWN = 0
+    CONFLUENCE = 1
+
+class MarkdownTable(object):
+    markdown_flavour = MarkdownFlavour.MARKDOWN
+    table_entries = OrderedDict() # Table Header | model-key
+
+    def __init__(self, tree):
+        """table_entries is a dictionary of {table_header: model_key} """
+        self.key_filter = [v for k,v in self.table_entries.items() if v]
+        self.header = tree2table_header(tree, key_filter=self.key_filter)
+        self.values = tree2table(tree, key_filter=self.key_filter)
+        self.header_idx = {v:i for i,v in enumerate(self.header)} # map header-key -> index
+
+        # key_filter should have the same length as header_idx - otherwise there is a mismatch
+        if len(self.key_filter) != len(self.header_idx):
+            log("KF:", self.key_filter,
+            "\nHeader:", self.header,
+            "\nH_idx:", self.header_idx,
+            "\nValues:", self.values, "\n")
+            raise NameError("field-name mismatch: invalid key for table-tree")
+
+    def print(self):
+        print(f"<!--- {self.__class__.__name__} -->")
+
+        if self.markdown_flavour == MarkdownFlavour.MARKDOWN:
+            print("<!--- use markdown syntax inside markdown macro when inserting in confluence -->")
+            
+        if self.markdown_flavour == MarkdownFlavour.CONFLUENCE:
+            print("<!--- use confluence wiki syntax inside markdown macro when inserting in confluence -->")
+
+        if self.details:
+            for r in self.values:
+                for i, (h, k) in enumerate(self.table_entries.items()):
+                    if h == "Section" and self.markdown_flavour == MarkdownFlavour.MARKDOWN:
+                        # confluence treats headings as anchors, if we put this here, we do not have to put the anchors by hand
+                        print(f"### {r[self.header_idx[k]]}") 
+                    if i == 1 and self.markdown_flavour == MarkdownFlavour.MARKDOWN:
+                        print("|:------|:-----|")
+                    if not k:
+                        print("|%s|%s|" % (h, "_"))
+                    else:
+                        print("|%s|%s|" % (h, r[self.header_idx[k]]))
+                print("-"*40 + "\n")
+        else:
+            if self.markdown_flavour == MarkdownFlavour.MARKDOWN:
+                print("|" + "|".join(["%s" % h for h,k in self.table_entries.items()]) + "|")
+                print("|" + ":----|" * len(self.table_entries) )
+            else:
+                print("||" + "||".join(["%s" % h for h,k in self.table_entries.items()]) + "||")
+            for r in self.values:
+                print("|" + "|".join(["%s" % (f"[#{r[self.header_idx[k]]}]" if h == "Section" else r[self.header_idx[k]] if k else "_") for h,k in self.table_entries.items()]) + "|")
+
+
+class OverviewTable(MarkdownTable):
+    table_entries = OrderedDict([
+        ("Section", "section_nr"),
+        ("Test Suite", "section_title"),
+        ("Test Case", "test_name"),
+        ("Interfaces", None),
+        ("Description Status", None),
+        ("Implementation Status", None),
+        ("3GPP CR required", None),
+        ("Status Change (Date, Initials)", None),
+        ("Comments", None)
+        ])
+    details = False
+    markdown_flavour = MarkdownFlavour.CONFLUENCE
+
+class DetailsTable(MarkdownTable):
+    table_entries = OrderedDict([
+        ("Section", "section_nr"),
+        ("Section Title", "section_title"),
+        #("Test Number", "test_nr"),
+        ("Test Case", "test_name"),
+        ("References", "req_ref"),
+        ("Requirement Description", "req_desc"),
+        ("Test Purpose", "purpose"),
+        ("Reviewed Releases", None),
+        ("BSI Description", None),
+        ("Open Issues", None),
+        ("Additional Test<br> Requirements", None),
+        ("3GPP CR Suggestions", None),
+        ("Lab/SW Requirements", None),
+        ("Implementation Notes", None),
+        ("Live Network Tracing", None)
+        ])
+    details = True
+
+class AISTable(MarkdownTable):
+    table_entries = OrderedDict([
+        ("Refinement ID", None),
+        ("Section", "section_nr"),
+        ("Section Title", "section_title"),
+        ("Valid as of SCAS version", None),
+        ("Test Case", "test_name"),
+        ("Test Purpose", "purpose"),
+        ("Procedure and execution steps", None),
+        ("Pre-Condition", "pre_conditions"),
+        ("Execution Steps", "exec_steps"),
+        ("Expected Results", "exp_results"),
+        ("Expected format of evidence", "evidence_form")
+        ])
+
+    # we need a special print for the ais documents because the format is no longer a table but a long
+    # list of ais entries that should be copyable to word
+    def print(self):
+        print(f"<!--- {self.__class__.__name__} -->")
+        print("<!--- use markdown syntax inside markdown macro when inserting in confluence -->")
+            
+        for r in self.values:
+            if r == "dummy":
+                continue
+            for i, (h, k) in enumerate(self.table_entries.items()):
+                if not k:
+                    v = "_"
+                else:
+                    v = r[self.header_idx[k]]
+                    v = md_unescape(v)
+                
+                if h == "Section":
+                    print(f"**{h} {v}** {r[self.header_idx['section_title']]}\n")
+                elif h == "Section Title":
+                    continue
+                elif h == "Refinement ID":
+                    # TODO: the document name is lost while conversion, we should keep it
+                    print(f"#### {h} R_33.117_{r[self.header_idx['section_nr']]}\n")
+                elif h == "Valid as of SCAS version":
+                    # TODO: version is also lost, we should not hardcode it here
+                    print(f"**{h}:** 16.7.0\n")
+                elif h == "Test Case" or h == "Test Purpose":
+                    print(f"**{h}:** {v}\n")
+                elif h == "Procedure and execution steps":
+                    print(f"**{h}:**\n")
+                else:
+                    print(f"**{h}:**\n\n{v}\n")
+            print("-"*40 + "\n")
+
+
+def append_item(o, attr, val):
+    attr_v = getattr(o, attr, None)
+    if attr_v != None:
+        if isinstance(attr_v, list):
+            attr_v.append(val)
+        else:
+            setattr(o, attr, val)
+        return True
+
+    #not found in object -> depth_search
+    for a in [i for i in o.__dict__.keys() if i[:1] != '_']:
+        av = getattr(o,a)
+        if isinstance(av, list) and not isinstance(av, str):
+            if len(av) == 0:
+                # create a missing entry from the model
+                _type = getattr(o, "_type_" + a)
+                av.append(_type())
+            return append_item(av[-1], attr, val)
+
+def test():
+    doc = Document()
+
+    append_item(doc, "section", Section())
+    append_item(doc, "section_nr", "1")
+    append_item(doc, "section_title", "section_1")
+    append_item(doc, "req_ref", 4211)
+
+    append_item(doc, "testcase", Testcase())
+    append_item(doc, "test_nr",  1)
+    append_item(doc, "test_name",  "test1.1")
+    append_item(doc, "evidence_form",  "guessed")
+
+    append_item(doc, "testcase", Testcase())
+    append_item(doc, "test_nr",  2)
+    append_item(doc, "test_name",  "test1.2")
+    append_item(doc, "evidence_form",  "guessed")
+
+    append_item(doc, "section", Section())
+    append_item(doc, "section_nr", "2")
+    append_item(doc, "section_title", "section_2")
+
+    append_item(doc, "testcase", Testcase())
+    append_item(doc, "test_nr",  3)
+    append_item(doc, "test_name",  "test2.1")
+    append_item(doc, "evidence_form",  "guestimated")
+
+    append_item(doc, "testcase", Testcase())
+    append_item(doc, "test_nr",  4)
+    append_item(doc, "test_name",  "test2.2")
+    append_item(doc, "evidence_form",  "guestimated")
+
+    append_item(doc, "testcase", Testcase())
+    append_item(doc, "test_nr",  5)
+    append_item(doc, "test_name",  "test2.3")
+    append_item(doc, "evidence_form",  "guestimated")
+
+    debug_tree(doc)
+
+
+def main(argv=sys.argv):
+    parser = SCAS_Parser()
+    if len(argv) > 1 and sys.argv[1] == "-test":
+        test()
+
+    elif len(argv) > 2 and argv[1] == '-tree':
+        parser.parse_file(argv[2])
+        log("----DocTree----")
+        debug_tree(parser.doc)
+
+    elif len(argv) > 2 and argv[1] == '-ot':
+        parser.parse_file(argv[2])
+        OverviewTable(parser.doc).print()
+
+    elif len(argv) > 2 and argv[1] == '-dt':
+        parser.parse_file(argv[2])
+        DetailsTable(parser.doc).print()
+
+    elif len(argv) > 2 and argv[1] == '-aist':
+        parser.parse_file(argv[2])
+        AISTable(parser.doc).print()
+
+    elif len(argv) > 2 and argv[1] == '-t':
+        parser.parse_file(argv[2])
+        OverviewTable(parser.doc).print()
+        DetailsTable(parser.doc).print()
+
+    else:
+        log("usage:" + argv[0] + " [-test|-t|-ot|-dt|-tree|-aist|] input.md")
+
+
+if __name__ == "__main__":
+    main()
+
