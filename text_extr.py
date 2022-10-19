@@ -360,8 +360,10 @@ class PytestStub(MarkdownTable):
         ])
 
     def print(self):
+        folder = self.file_name.split('.md')[0]
+        os.mkdir(folder)
         for r in self.values:
-            with open(f"test_{self.file_name.split('.md')[0]}_{r[self.header_idx['section_nr']].replace('.','_')}.py", "w") as f:
+            with open(f"{folder}/test_{self.file_name.split('.md')[0]}_{r[self.header_idx['section_nr']].replace('.','_')}.py", "w") as f:
                 print(f"#!/usr/bin/python3", file=f)
                 print(f"", file=f)
                 print(f"from pytest import skip", file=f)
@@ -386,8 +388,14 @@ class PytestStub(MarkdownTable):
 
                 test_name = r[self.header_idx['test_name']].replace(" ", "_").replace("\*", "_STAR")
                 
-                print(f"def test_{test_name}():", file=f)
-                print(f"\tskip('Not implemented...')", file=f)
+                if len(test_name) < 1:
+                    # no testname available
+                    section_nr = r[self.header_idx['section_nr']].replace(".", "_")
+                    print(f"def test_{section_nr.replace('*', '').replace('-', '_').replace('/', '_')}():", file=f)
+                    print(f"\tskip('Missing test case name...')", file=f)
+                else:
+                    print(f"def test_{test_name.replace('*', '').replace('-', '_').replace('/', '_')}():", file=f)
+                    print(f"\tskip('Not implemented...')", file=f)
 
 class AISTable(MarkdownTable):
     table_entries = OrderedDict([
