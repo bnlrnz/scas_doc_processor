@@ -60,6 +60,7 @@ class Section(TmplClass):
 
 class Document(TmplClass):
     # identifier must match PE descriptor (singular)
+    doc_file = ""
     section = [] # type: List[Section]
     _type_section = Section
 
@@ -164,6 +165,7 @@ class SCAS_Parser(object):
         return False
 
     def parse_file(self, doc_file):
+        self.doc.doc_file = doc_file
         with open(doc_file, "r") as f:
             for i,l in enumerate(f.readlines()):
                 l = md_unescape(l[:-1])
@@ -260,9 +262,11 @@ class MarkdownFlavour(Enum):
 class MarkdownTable(object):
     markdown_flavour = MarkdownFlavour.MARKDOWN
     table_entries = OrderedDict() # Table Header | model-key
+    file_name = ""
 
     def __init__(self, tree):
         """table_entries is a dictionary of {table_header: model_key} """
+        self.file_name = tree.doc_file
         self.key_filter = [v for k,v in self.table_entries.items() if v]
         self.header = tree2table_header(tree, key_filter=self.key_filter)
         self.values = tree2table(tree, key_filter=self.key_filter)
@@ -342,6 +346,48 @@ class DetailsTable(MarkdownTable):
         ("Live Network Tracing", None)
         ])
     details = True
+
+class PytestStub(MarkdownTable):
+    table_entries = OrderedDict([
+        ("Section", "section_nr"),
+        ("Section Title", "section_title"),
+        ("Test Case", "test_name"),
+        ("Test Purpose", "purpose"),
+        ("Pre-Condition", "pre_conditions"),
+        ("Execution Steps", "exec_steps"),
+        ("Expected Results", "exp_results"),
+        ("Expected format of evidence", "evidence_form")
+        ])
+
+    def print(self):
+        for r in self.values:
+            with open(f"test_{self.file_name.split('.md')[0]}_{r[self.header_idx['section_nr']].replace('.','_')}.py", "w") as f:
+                print(f"#!/usr/bin/python3", file=f)
+                print(f"", file=f)
+                print(f"from pytest import skip", file=f)
+                print(f"", file=f)
+                print(f"# Source: {self.file_name}", file=f)
+                print(f"# Section: {r[self.header_idx['section_nr']]}", file=f)
+                print(f"# Title: {r[self.header_idx['section_title']]}", file=f)
+                purpose = r[self.header_idx['purpose']].replace('<br><br>  ', '\n# ')
+                print(f"# Purpose:\n# {purpose}", file=f)
+                print(f"#", file=f)
+                print(f"# Execution Steps:", file=f)
+                print(f"# ----------------", file=f)
+                steps = r[self.header_idx['exec_steps']].replace('<br><br>  ', '\n# ')
+                print(f"# {steps}", file=f)
+                print(f"#", file=f)
+                print(f"# Expected Results:", file=f)
+                print(f"# ----------------", file=f)
+                results = r[self.header_idx['exp_results']].replace('<br><br>  ', '\n# ')
+                print(f"# {results}", file=f)
+                print(f"", file=f)
+                print(f"", file=f)
+
+                test_name = r[self.header_idx['test_name']].replace(" ", "_").replace("\*", "_STAR")
+                
+                print(f"def test_{test_name}():", file=f)
+                print(f"\tskip('Not implemented...')", file=f)
 
 class AISTable(MarkdownTable):
     table_entries = OrderedDict([
@@ -478,9 +524,13 @@ def main(argv=sys.argv):
         parser.parse_file(argv[2])
         OverviewTable(parser.doc).print()
         DetailsTable(parser.doc).print()
+    
+    elif len(argv) > 2 and argv[1] == '-p':
+        parser.parse_file(argv[2])
+        PytestStub(parser.doc).print()
 
     else:
-        log("usage:" + argv[0] + " [-test|-t|-ot|-dt|-tree|-aist|] input.md")
+        log("usage:" + argv[0] + " [-test|-t|-ot|-dt|-p|-tree|-aist|] input.md")
 
 
 if __name__ == "__main__":
