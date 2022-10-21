@@ -359,9 +359,30 @@ class PytestStub(MarkdownTable):
         ("Expected format of evidence", "evidence_form")
         ])
 
+    doc_nr_nf_name = {
+        "33116" : "MME",
+        "33117" : "General",
+        "33216" : "eNB",
+        "33326" : "NSSAAF",
+        "33511" : "gNB",
+        "33512" : "AMF",
+        "33513" : "UPF",
+        "33514" : "UDM",
+        "33515" : "SMF",
+        "33516" : "AUSF",
+        "33517" : "SEPP",
+        "33518" : "NRF",
+        "33519" : "NEF",
+        "33521" : "NWDAF",
+        "33522" : "SCP",
+    }
+
     def print(self):
         folder = self.file_name.split('.md')[0]
-        os.mkdir(folder)
+        nice_name = self.doc_nr_nf_name.get(folder.split("-")[0], "")
+        if len(nice_name) > 0:
+            folder = folder + "_" + nice_name
+        os.mkdir(f"{folder}")
         for r in self.values:
             with open(f"{folder}/test_{self.file_name.split('.md')[0]}_{r[self.header_idx['section_nr']].replace('.','_')}.py", "w") as f:
                 print(f"#!/usr/bin/python3", file=f)
@@ -392,7 +413,10 @@ class PytestStub(MarkdownTable):
                     # no testname available
                     section_nr = r[self.header_idx['section_nr']].replace(".", "_")
                     print(f"def test_{section_nr.replace('*', '').replace('-', '_').replace('/', '_')}():", file=f)
-                    print(f"\tskip('Missing test case name...')", file=f)
+                    if len(r[self.header_idx['exec_steps']]) < 1:
+                        print(f"\tskip('Missing test case name, missing steps...')", file=f)
+                    else:
+                        print(f"\tskip('Missing test case name...')", file=f)
                 else:
                     print(f"def test_{test_name.replace('*', '').replace('-', '_').replace('/', '_')}():", file=f)
                     print(f"\tskip('Not implemented...')", file=f)
