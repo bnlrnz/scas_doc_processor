@@ -363,6 +363,7 @@ class PytestStub(MarkdownTable):
         "33116" : "MME",
         "33117" : "General",
         "33216" : "eNB",
+        "33250" : "PGW",
         "33326" : "NSSAAF",
         "33511" : "gNB",
         "33512" : "AMF",
@@ -373,8 +374,13 @@ class PytestStub(MarkdownTable):
         "33517" : "SEPP",
         "33518" : "NRF",
         "33519" : "NEF",
+        "33520" : "N3IWF",
         "33521" : "NWDAF",
         "33522" : "SCP",
+        "33526" : "MnF",
+        "33527" : "VirtNP",
+        "33537" : "AKMA_AAnF",
+        "33742" : "spit_gNB",
     }
 
     def print(self):
