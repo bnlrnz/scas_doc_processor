@@ -2,6 +2,8 @@
 import sys,re,os
 import copy
 import traceback
+import sqlite3
+import hashlib
 from enum import Enum
 from collections import namedtuple, OrderedDict
 from typing import List
@@ -260,6 +262,31 @@ class MarkdownFlavour(Enum):
     CONFLUENCE = 1
 
 class MarkdownTable(object):
+    doc_nr_nf_name = {
+        "33116" : "MME",
+        "33117" : "General",
+        "33216" : "eNB",
+        "33250" : "PGW",
+        "33326" : "NSSAAF",
+        "33511" : "gNB",
+        "33512" : "AMF",
+        "33513" : "UPF",
+        "33514" : "UDM",
+        "33515" : "SMF",
+        "33516" : "AUSF",
+        "33517" : "SEPP",
+        "33518" : "NRF",
+        "33519" : "NEF",
+        "33520" : "N3IWF",
+        "33521" : "NWDAF",
+        "33522" : "SCP",
+        "33526" : "MnF",
+        "33527" : "VirtNP3GPP",
+        "33537" : "AKMA_AAnF",
+        "33742" : "spit_gNB",
+        "33818" : "VirtNP",
+    }
+
     markdown_flavour = MarkdownFlavour.MARKDOWN
     table_entries = OrderedDict() # Table Header | model-key
     file_name = ""
@@ -347,6 +374,66 @@ class DetailsTable(MarkdownTable):
         ])
     details = True
 
+class DatabaseBuilder(MarkdownTable):
+    table_entries = OrderedDict([
+        ("Section", "section_nr"),
+        ("Section Title", "section_title"),
+        ("Test Case Name", "test_name"),
+        ("Requirement Name", "req_name"),
+        ("Requirement References", "req_ref"),
+        ("Requirement Description", "req_desc"),
+        ("Test Purpose", "purpose"),
+        ("Pre-Condition", "pre_conditions"),
+        ("Execution Steps", "exec_steps"),
+        ("Expected Results", "exp_results"),
+        ("Expected format of evidence", "evidence_form")
+        ])
+    
+    def print(self):
+        con = sqlite3.connect("scas.db")
+        cur = con.cursor()
+        cur.execute("CREATE TABLE IF NOT EXISTS doc(name PRIMARY KEY, nf_name, release, mid_v, min_v, UNIQUE(name))")
+        cur.execute("CREATE TABLE IF NOT EXISTS test(id PRIMARY KEY, section_nr, section_title, test_name," \
+                    "req_name, req_ref, req_desc, purpose, pre_conditions, exec_steps, exp_results, evidence_form, UNIQUE(id))")
+        cur.execute("CREATE TABLE IF NOT EXISTS test_to_doc(doc_name, test_id, UNIQUE(doc_name, test_id))")
+
+        name = self.file_name.split('.md')[0]
+        nf_name = self.doc_nr_nf_name.get(name.split('-')[0], "")
+        version = name.split('-')[1]
+        release = ord(version[0]) - 87
+        mid_v = version[1]
+        min_v = version[2]
+
+        cur.execute("INSERT OR IGNORE INTO doc VALUES(?,?,?,?,?)", (name, nf_name, release, mid_v, min_v))
+        con.commit()
+
+        for r in self.values:
+            test = [
+                "",
+                r[self.header_idx["section_nr"]],
+                r[self.header_idx["section_title"]],
+                r[self.header_idx["test_name"]],
+                r[self.header_idx["req_name"]],
+                r[self.header_idx["req_ref"]],
+                r[self.header_idx["req_desc"]],
+                r[self.header_idx["purpose"]],
+                r[self.header_idx["pre_conditions"]],
+                r[self.header_idx["exec_steps"]],
+                r[self.header_idx["exp_results"]],
+                r[self.header_idx["evidence_form"]],
+            ]
+
+            m = hashlib.md5()
+            for s in test:
+                m.update(s.encode())
+            test_hash = m.hexdigest()
+
+            test[0] = test_hash
+
+            cur.execute("INSERT OR IGNORE INTO test VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", tuple(test))
+            cur.execute("INSERT OR IGNORE INTO test_to_doc VALUES(?,?)", (name, test_hash))
+            con.commit()
+
 class PytestStub(MarkdownTable):
     table_entries = OrderedDict([
         ("Section", "section_nr"),
@@ -358,30 +445,6 @@ class PytestStub(MarkdownTable):
         ("Expected Results", "exp_results"),
         ("Expected format of evidence", "evidence_form")
         ])
-
-    doc_nr_nf_name = {
-        "33116" : "MME",
-        "33117" : "General",
-        "33216" : "eNB",
-        "33250" : "PGW",
-        "33326" : "NSSAAF",
-        "33511" : "gNB",
-        "33512" : "AMF",
-        "33513" : "UPF",
-        "33514" : "UDM",
-        "33515" : "SMF",
-        "33516" : "AUSF",
-        "33517" : "SEPP",
-        "33518" : "NRF",
-        "33519" : "NEF",
-        "33520" : "N3IWF",
-        "33521" : "NWDAF",
-        "33522" : "SCP",
-        "33526" : "MnF",
-        "33527" : "VirtNP",
-        "33537" : "AKMA_AAnF",
-        "33742" : "spit_gNB",
-    }
 
     def print(self):
         folder = self.file_name.split('.md')[0]
@@ -567,8 +630,12 @@ def main(argv=sys.argv):
         parser.parse_file(argv[2])
         PytestStub(parser.doc).print()
 
+    elif len(argv) > 2 and argv[1] == '-sql':
+        parser.parse_file(argv[2])
+        DatabaseBuilder(parser.doc).print()
+
     else:
-        log("usage:" + argv[0] + " [-test|-t|-ot|-dt|-p|-tree|-aist|] input.md")
+        log("usage:" + argv[0] + " [-test|-t|-ot|-dt|-p|-tree|-aist|-sql] input.md")
 
 
 if __name__ == "__main__":
