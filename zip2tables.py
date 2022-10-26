@@ -25,7 +25,7 @@ docx_file = filename + ".docx"
 md_file = filename + ".md"
 
 print(f"Converting {docx_file} to markdown...")
-subprocess.call(['pandoc', docx_file, '-o', md_file])
+subprocess.call(['pandoc', '-s', docx_file, '--wrap=none', '--reference-links', '-o', md_file])
 print(f"Converting {docx_file} to markdown... Done!")
 
 md_overview_file = filename + "_overview.md"

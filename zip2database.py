@@ -4,6 +4,7 @@ import sys
 import zipfile
 import subprocess
 
+
 def convert(filename):
     print(f"Unzipping {filename}...")
     with zipfile.ZipFile(filename, 'r') as zip_ref:
@@ -29,6 +30,10 @@ def convert(filename):
     subprocess.call(['pandoc', docx_file, '-o', md_file])
     print(f"Converting {docx_file} to markdown... Done!")
 
+    # TODO: insert title in markdown and parse afterwards
+    # doc._body._body.xpath('//w:t')[16].text
+    # doc.core_properties.subject
+    
     if os.path.exists(docx_file):
         os.remove(docx_file)
 
