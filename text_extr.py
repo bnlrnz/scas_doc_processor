@@ -392,19 +392,20 @@ class DatabaseBuilder(MarkdownTable):
     def print(self):
         con = sqlite3.connect("scas.db")
         cur = con.cursor()
-        cur.execute("CREATE TABLE IF NOT EXISTS doc(doc_id PRIMARY KEY, nf_name, release, mid_v, min_v, UNIQUE(doc_id))")
+        cur.execute("CREATE TABLE IF NOT EXISTS doc(doc_id PRIMARY KEY, doc_number, nf_name, release, mid_v, min_v, UNIQUE(doc_id))")
         cur.execute("CREATE TABLE IF NOT EXISTS test(test_id PRIMARY KEY, section_nr, section_title, test_name," \
                     "req_name, req_ref, req_desc, purpose, pre_conditions, exec_steps, exp_results, evidence_form, UNIQUE(test_id))")
         cur.execute("CREATE TABLE IF NOT EXISTS test_to_doc(doc_id, test_id, UNIQUE(doc_id, test_id))")
 
         name = self.file_name.split('.md')[0]
         nf_name = self.doc_nr_nf_name.get(name.split('-')[0], "")
+        doc_number = name.split('-')[0]
         version = name.split('-')[1]
         release = ord(version[0]) - 87
         mid_v = version[1]
         min_v = version[2]
 
-        cur.execute("INSERT OR IGNORE INTO doc VALUES(?,?,?,?,?)", (name, nf_name, release, mid_v, min_v))
+        cur.execute("INSERT OR IGNORE INTO doc VALUES(?,?,?,?,?,?)", (name, doc_number, nf_name, release, mid_v, min_v))
         con.commit()
 
         for r in self.values:
