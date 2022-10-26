@@ -1,5 +1,5 @@
-# Scas Doc To Confluence Table
+# Scas Doc Processor
 
-Script that converts SCAS documents to several confluence/markdown wiki formats.
+Script that converts SCAS documents to several confluence/markdown wiki formats, pytest stubs or sqlite database.
 
 Pandoc and LibreOffice is required.
