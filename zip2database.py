@@ -3,7 +3,6 @@ import os
 import sys
 import zipfile
 import subprocess
-import docx
 
 def convert(filename, path=None):
     if path:
