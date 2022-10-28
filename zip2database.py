@@ -3,9 +3,12 @@ import os
 import sys
 import zipfile
 import subprocess
+import docx
 
+def convert(filename, path=None):
+    if path:
+        filename = path + filename
 
-def convert(filename):
     print(f"Unzipping {filename}...")
     with zipfile.ZipFile(filename, 'r') as zip_ref:
         zip_ref.extractall(".")
@@ -29,10 +32,6 @@ def convert(filename):
     print(f"Converting {docx_file} to markdown...")
     subprocess.call(['pandoc', docx_file, '-o', md_file])
     print(f"Converting {docx_file} to markdown... Done!")
-
-    # TODO: insert title in markdown and parse afterwards
-    # doc._body._body.xpath('//w:t')[16].text
-    # doc.core_properties.subject
     
     if os.path.exists(docx_file):
         os.remove(docx_file)
@@ -52,18 +51,13 @@ def main(argv=sys.argv):
         print(argv[0] + " -f path")
         exit()
 
-    files = []
-
     if len(argv) > 2 and argv[1] == "-d":
-        files.append(argv[2])        
+        convert(argv[2], None)
         
     if len(argv) > 2 and argv[1] == "-f":
         for filename in os.listdir(argv[2]):
             if filename.endswith(".zip"):
-                files.append(filename)
-
-    for zip in files:
-        convert(zip)
+                convert(filename,argv[2])
 
 if __name__ == "__main__":
     main()
