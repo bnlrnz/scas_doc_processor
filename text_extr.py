@@ -116,7 +116,7 @@ class SCAS_Parser(object):
 
         # replace empty lines with 2<br>
         ml_text = ["<br>"*2 if len(i) == 0 else i for i in ml_text]
-        ml_text = "  ".join(ml_text)
+        ml_text = " ".join(ml_text)
         self.multiline = None
         self.multiline_text = []
         return (ml_desc, ml_text)
@@ -170,7 +170,7 @@ class SCAS_Parser(object):
         self.doc.doc_file = doc_file
         with open(doc_file, "r") as f:
             for i,l in enumerate(f.readlines()):
-                l = md_unescape(l[:-1])
+                l = md_unescape(l)
                 #log(("+ " if self.multiline else ". ") + l)
 
                 try:
@@ -182,16 +182,19 @@ class SCAS_Parser(object):
                 if self.multiline != None:
                     self.multiline_text.append(l.strip(self.strip_pfx))
 
+# we got to do all this stuff because the formatting in the original documents is a fucking mess
 def md_unescape(s):
     s = s.replace("<br>", "\n")
     s = s.replace("\)", ".")
-    escaped = '_"[].-'
+    escaped = '_"[].-\';<>*~'
     for l in escaped:
         s = s.replace('\\'+l, l)
-    double_escaped = '\';<>*~'
-    for l in double_escaped:
-        s = s.replace('\\\\'+l, l)
+    # double_escaped = '\';<>*~'
+    # for l in double_escaped:
+    #     s = s.replace('\\\\'+l, l)
     s = s.replace("NOTE", "> NOTE")
+    p = re.compile(r"\*(?P<num>\d{1,2})\*")
+    s = p.sub(r"\g<num>", s)
     s = '\n'.join([line.strip() for line in s.splitlines()])
     return s
 
@@ -415,7 +418,7 @@ class DatabaseBuilder(MarkdownTable):
                 r[self.header_idx["section_nr"]],
                 r[self.header_idx["section_title"]],
                 r[self.header_idx["threat_refs"]],
-                r[self.header_idx["test_name"]],
+                r[self.header_idx["test_name"]].replace("**", ""),
                 r[self.header_idx["req_name"]],
                 r[self.header_idx["req_ref"]],
                 r[self.header_idx["req_desc"]],
@@ -425,6 +428,9 @@ class DatabaseBuilder(MarkdownTable):
                 r[self.header_idx["exp_results"]],
                 r[self.header_idx["evidence_form"]],
             ]
+
+            for idx, element in enumerate(test):
+                test[idx] = md_unescape(element)
 
             m = hashlib.md5()
             for s in test:
