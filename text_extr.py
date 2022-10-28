@@ -56,7 +56,7 @@ class Section(TmplClass):
     req_ref = ""
     req_desc = ""
     sec_obj_refs = ""
-    thread_refs = ""
+    threat_refs = ""
     testcase = [] # type: List[Testcase]
     _type_testcase = Testcase
 
@@ -80,7 +80,7 @@ class SCAS_Parser(object):
         PE(None, rpfx + r"[*]+Requirement Name[:*]+ (?P<req_name>.+)", False),
         PE(None, rpfx + r"[*]+Requirement Reference[:*]+ (?P<req_ref>.+)", True),
         PE(None, rpfx + r"[*]+Requirement Description[:*]+(?P<req_desc>.*)", True),
-        PE(None, rpfx + r"[*]+Threat References[:*]+(?P<thread_refs>.*)", True),
+        PE(None, rpfx + r"[*]+Threat References[:*]+(?P<threat_refs>.*)", True),
         PE(Testcase, rpfx + r"(?P<testcase>)[*]+Test Case (?P<test_nr>\d+).*", False),
         PE(Testcase, rpfx + r"(?P<testcase>)[*]+Test Case[:*]+.*", False),
         PE(None, rpfx + r"[*]+Test Name[:*]+ (?P<test_name>.+)", False),
@@ -378,7 +378,7 @@ class DatabaseBuilder(MarkdownTable):
     table_entries = OrderedDict([
         ("Section", "section_nr"),
         ("Section Title", "section_title"),
-        ("Treath Reference", "thread_refs"),
+        ("Treath Reference", "threat_refs"),
         ("Test Case Name", "test_name"),
         ("Requirement Name", "req_name"),
         ("Requirement References", "req_ref"),
@@ -394,7 +394,7 @@ class DatabaseBuilder(MarkdownTable):
         con = sqlite3.connect("scas.db")
         cur = con.cursor()
         cur.execute("CREATE TABLE IF NOT EXISTS doc(doc_id PRIMARY KEY, doc_number, nf_name, release, mid_v, min_v, UNIQUE(doc_id))")
-        cur.execute("CREATE TABLE IF NOT EXISTS test(test_id PRIMARY KEY, section_nr, section_title, thread_refs, test_name," \
+        cur.execute("CREATE TABLE IF NOT EXISTS test(test_id PRIMARY KEY, section_nr, section_title, threat_refs, test_name," \
                     "req_name, req_ref, req_desc, purpose, pre_conditions, exec_steps, exp_results, evidence_form, UNIQUE(test_id))")
         cur.execute("CREATE TABLE IF NOT EXISTS test_to_doc(doc_id, test_id, UNIQUE(doc_id, test_id))")
 
@@ -414,7 +414,7 @@ class DatabaseBuilder(MarkdownTable):
                 "",
                 r[self.header_idx["section_nr"]],
                 r[self.header_idx["section_title"]],
-                r[self.header_idx["thread_refs"]],
+                r[self.header_idx["threat_refs"]],
                 r[self.header_idx["test_name"]],
                 r[self.header_idx["req_name"]],
                 r[self.header_idx["req_ref"]],
