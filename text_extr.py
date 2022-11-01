@@ -435,6 +435,13 @@ class DatabaseBuilder(MarkdownTable):
 
             test[0] = test_hash
 
+            cur.execute("SELECT * FROM test WHERE test_id=?", (test_hash, ))
+            if cur.fetchone() is not None:
+                logging.debug(f"Test [{test[1]}] {test[2]} already in database, skipping...")
+                return
+        
+            logging.info(f"Adding new test [{test[1]}] {test[2]}")
+
             cur.execute("INSERT OR IGNORE INTO test VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", tuple(test))
             cur.execute("INSERT OR IGNORE INTO test_to_doc VALUES(?,?)", (name, test_hash))
             con.commit()
