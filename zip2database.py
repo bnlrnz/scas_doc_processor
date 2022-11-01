@@ -1,19 +1,27 @@
 #!/usr/bin/python3
 import os
 import sys
+import re
 import zipfile
 import subprocess
+import pathlib
+
+SCRIPT_PATH = pathlib.Path(__file__).parent.resolve()
 
 def convert(filename, path=None):
     if path:
-        filename = path + filename
+        filename = (pathlib.Path(path) / filename).resolve()
 
     print(f"Unzipping {filename}...")
     with zipfile.ZipFile(filename, 'r') as zip_ref:
-        zip_ref.extractall(".")
+        for fname in zip_ref.namelist():
+            if re.match(r"^\d{5}", fname):
+                filename = fname
+                zip_ref.extract(fname)
+            else:
+                print(f"Invalid file found unzipping {filename}.")
+                return
     print(f"Unzipping {filename}... Done!")
-
-    filename = zip_ref.namelist()[0]
 
     if filename.endswith(".doc"):
         print(f"Converting {filename} to docx...")
@@ -36,7 +44,7 @@ def convert(filename, path=None):
         os.remove(docx_file)
 
     print(f"Building db...")
-    subprocess.run(['./text_extr.py', '-sql', md_file])
+    subprocess.run([f'{SCRIPT_PATH}/text_extr.py', '-sql', md_file])
     print(f"Building db... Done!")
 
     if os.path.exists(md_file):
@@ -54,7 +62,9 @@ def main(argv=sys.argv):
         convert(argv[2], None)
         
     if len(argv) > 2 and argv[1] == "-f":
-        for filename in os.listdir(argv[2]):
+        file_list = os.listdir(argv[2])
+        file_list.sort()
+        for filename in file_list:
             if filename.endswith(".zip"):
                 convert(filename,argv[2])
 
