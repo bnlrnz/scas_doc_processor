@@ -7,25 +7,15 @@ import hashlib
 from enum import Enum
 from collections import namedtuple, OrderedDict
 from typing import List
+import logging
+import pathlib
+
+SCRIPT_PATH = pathlib.Path(__file__).parent.resolve()
+
+logging.basicConfig(filename=f'{SCRIPT_PATH}/update.log', level=logging.INFO, format='%(asctime)s [%(levelname)-5.5s] %(message)s')
 
 # Tool to extract Text based on a template from Markdown
 # pandoc document.docx -o document.md
-
-# export DEBUG=1 for logging to stderr
-if os.environ.get("DEBUG", 0) == "1":
-    def log(*msg):
-        print(*msg, file=sys.stderr)
-else:
-    def log(*msg):
-        pass
-
-def die(*msg):
-    print("--Stacktrace--", file=sys.stderr)
-    traceback.print_exc()
-    print("--------------", file=sys.stderr)
-    print(*msg, file=sys.stderr)
-    sys.exit(-1)
-
 
 class TmplClass:
     # debug
@@ -139,7 +129,7 @@ class SCAS_Parser(object):
                             # finish multiline item if terminated by new descriptor
                             if self.multiline and self.multiline != desc:
                                 (ml_desc, ml_text) = self.end_multiline(desc, m_val)
-                                log("_%s_ML: %s" % (ml_desc, ml_text))
+                                logging.debug("_%s_ML: %s" % (ml_desc, ml_text))
                                 append_item(self.doc, ml_desc, ml_text)
 
                             # start a new multiline (multiline descriptor can only be the last per line)
@@ -153,7 +143,7 @@ class SCAS_Parser(object):
 
                                 # adding regular string - item
                                 elif "multiline_end" != desc and m_val:
-                                    log("_%s_: %s" % (desc, m_val))
+                                    logging.debug("_%s_: %s" % (desc, m_val))
                                     append_item(self.doc, desc, m_val)
                                 else:
                                     NameError("Parsing Error for: desc:%s val:%s" % (desc, m_val))
@@ -171,7 +161,6 @@ class SCAS_Parser(object):
         with open(doc_file, "r") as f:
             for i,l in enumerate(f.readlines()):
                 l = md_unescape(l)
-                #log(("+ " if self.multiline else ". ") + l)
 
                 try:
                     if self.parse_line(l):
@@ -254,7 +243,7 @@ def tree2table(node, key_filter=None):
                     res.append(node_vals)
                 else:
                     res.extend(node_vals)
-            log("values:", res)
+            logging.debug("values:", res)
         return res
     else:
         return [str(v) for v in attr.values()]
@@ -304,7 +293,7 @@ class MarkdownTable(object):
 
         # key_filter should have the same length as header_idx - otherwise there is a mismatch
         if len(self.key_filter) != len(self.header_idx):
-            log("KF:", self.key_filter,
+            logging.debug("KF:", self.key_filter,
             "\nHeader:", self.header,
             "\nH_idx:", self.header_idx,
             "\nValues:", self.values, "\n")
@@ -408,6 +397,13 @@ class DatabaseBuilder(MarkdownTable):
         release = ord(version[0]) - 87
         mid_v = version[1]
         min_v = version[2]
+
+        cur.execute("SELECT * FROM doc WHERE doc_id=?", (name, ))
+        if cur.fetchone() is not None:
+            logging.debug(f"Document {nf_name}: {name} already in database, skipping...")
+            return
+        
+        logging.info(f"Adding new document {nf_name}: {name}")
 
         cur.execute("INSERT OR IGNORE INTO doc VALUES(?,?,?,?,?,?)", (name, doc_number, nf_name, release, mid_v, min_v))
         con.commit()
@@ -615,7 +611,7 @@ def main(argv=sys.argv):
 
     elif len(argv) > 2 and argv[1] == '-tree':
         parser.parse_file(argv[2])
-        log("----DocTree----")
+        logging.debug("----DocTree----")
         debug_tree(parser.doc)
 
     elif len(argv) > 2 and argv[1] == '-ot':
@@ -644,7 +640,7 @@ def main(argv=sys.argv):
         DatabaseBuilder(parser.doc).print()
 
     else:
-        log("usage:" + argv[0] + " [-test|-t|-ot|-dt|-p|-tree|-aist|-sql] input.md")
+        print("usage:" + argv[0] + " [-test|-t|-ot|-dt|-p|-tree|-aist|-sql] input.md")
 
 
 if __name__ == "__main__":
