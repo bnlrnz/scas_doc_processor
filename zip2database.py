@@ -5,6 +5,7 @@ import re
 import zipfile
 import subprocess
 import pathlib
+import logging
 
 SCRIPT_PATH = pathlib.Path(__file__).parent.resolve()
 
@@ -12,21 +13,21 @@ def convert(filename, path=None):
     if path:
         filename = (pathlib.Path(path) / filename).resolve()
 
-    print(f"Unzipping {filename}...")
+    logging.debug(f"Unzipping {filename}...")
     with zipfile.ZipFile(filename, 'r') as zip_ref:
         for fname in zip_ref.namelist():
             if re.match(r"^\d{5}", fname):
                 filename = fname
                 zip_ref.extract(fname)
             else:
-                print(f"Invalid file found unzipping {filename}.")
+                logging.warning(f"Invalid file found unzipping {filename}.")
                 return
-    print(f"Unzipping {filename}... Done!")
+    logging.debug(f"Unzipping {filename}... Done!")
 
     if filename.endswith(".doc"):
-        print(f"Converting {filename} to docx...")
+        logging.debug(f"Converting {filename} to docx...")
         subprocess.call(['soffice', '--headless', '--convert-to', 'docx', filename])
-        print(f"Converting {filename} to docx... Done!")
+        logging.debug(f"Converting {filename} to docx... Done!")
 
         if os.path.exists(filename):
             os.remove(filename)
@@ -36,16 +37,16 @@ def convert(filename, path=None):
     docx_file = filename + ".docx"
     md_file = filename + ".md"
 
-    print(f"Converting {docx_file} to markdown...")
+    logging.debug(f"Converting {docx_file} to markdown...")
     subprocess.call(['pandoc', docx_file, '-o', md_file])
-    print(f"Converting {docx_file} to markdown... Done!")
+    logging.debug(f"Converting {docx_file} to markdown... Done!")
     
     if os.path.exists(docx_file):
         os.remove(docx_file)
 
-    print(f"Building db...")
+    logging.debug(f"Building db...")
     subprocess.run([f'{SCRIPT_PATH}/text_extr.py', '-sql', md_file])
-    print(f"Building db... Done!")
+    logging.debug(f"Building db... Done!")
 
     if os.path.exists(md_file):
         os.remove(md_file)

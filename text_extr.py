@@ -129,7 +129,7 @@ class SCAS_Parser(object):
                             # finish multiline item if terminated by new descriptor
                             if self.multiline and self.multiline != desc:
                                 (ml_desc, ml_text) = self.end_multiline(desc, m_val)
-                                logging.debug("_%s_ML: %s" % (ml_desc, ml_text))
+                                #logging.debug("_%s_ML: %s" % (ml_desc, ml_text))
                                 append_item(self.doc, ml_desc, ml_text)
 
                             # start a new multiline (multiline descriptor can only be the last per line)
@@ -143,7 +143,7 @@ class SCAS_Parser(object):
 
                                 # adding regular string - item
                                 elif "multiline_end" != desc and m_val:
-                                    logging.debug("_%s_: %s" % (desc, m_val))
+                                    #logging.debug("_%s_: %s" % (desc, m_val))
                                     append_item(self.doc, desc, m_val)
                                 else:
                                     NameError("Parsing Error for: desc:%s val:%s" % (desc, m_val))
@@ -243,7 +243,7 @@ def tree2table(node, key_filter=None):
                     res.append(node_vals)
                 else:
                     res.extend(node_vals)
-            logging.debug("values:", res)
+            #logging.debug("values:", res)
         return res
     else:
         return [str(v) for v in attr.values()]
@@ -293,10 +293,10 @@ class MarkdownTable(object):
 
         # key_filter should have the same length as header_idx - otherwise there is a mismatch
         if len(self.key_filter) != len(self.header_idx):
-            logging.debug("KF:", self.key_filter,
-            "\nHeader:", self.header,
-            "\nH_idx:", self.header_idx,
-            "\nValues:", self.values, "\n")
+            #logging.debug("KF:", self.key_filter,
+            #"\nHeader:", self.header,
+            #"\nH_idx:", self.header_idx,
+            #"\nValues:", self.values, "\n")
             raise NameError("field-name mismatch: invalid key for table-tree")
 
     def print(self):
@@ -438,9 +438,8 @@ class DatabaseBuilder(MarkdownTable):
             cur.execute("SELECT * FROM test WHERE test_id=?", (test_hash, ))
             if cur.fetchone() is not None:
                 logging.debug(f"Test [{test[1]}] {test[2]} already in database, skipping...")
-                return
-        
-            logging.info(f"Adding new test [{test[1]}] {test[2]}")
+            else:        
+                logging.info(f"Adding new test [{test[1]}] {test[2]}")
 
             cur.execute("INSERT OR IGNORE INTO test VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", tuple(test))
             cur.execute("INSERT OR IGNORE INTO test_to_doc VALUES(?,?)", (name, test_hash))
