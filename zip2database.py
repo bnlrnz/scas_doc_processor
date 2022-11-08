@@ -20,7 +20,7 @@ def convert(filename, path=None):
                 filename = fname
                 zip_ref.extract(fname)
             else:
-                logging.warning(f"Invalid file found unzipping {filename}.")
+                logging.warning(f"Invalid file [{fname}] found unzipping {filename}.")
                 return
     logging.debug(f"Unzipping {filename}... Done!")
 
