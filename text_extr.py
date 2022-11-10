@@ -12,7 +12,7 @@ import pathlib
 
 SCRIPT_PATH = pathlib.Path(__file__).parent.resolve()
 
-logging.basicConfig(filename=f'{SCRIPT_PATH}/update.log', level=logging.INFO, format='%(asctime)s [%(levelname)-5.5s] %(message)s')
+logging.basicConfig(filename=f'{SCRIPT_PATH}/update.log', level=logging.INFO, format='%(asctime)s [%(levelname)-5.5s] %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
 
 # Tool to extract Text based on a template from Markdown
 # pandoc document.docx -o document.md
@@ -403,7 +403,7 @@ class DatabaseBuilder(MarkdownTable):
             logging.debug(f"Document {nf_name}: {name} already in database, skipping...")
             return
         
-        logging.info(f"Adding new document {nf_name}: {name}")
+        logging.info(f"{nf_name}: {name} new Document")
 
         cur.execute("INSERT OR IGNORE INTO doc VALUES(?,?,?,?,?,?)", (name, doc_number, nf_name, release, mid_v, min_v))
         con.commit()
@@ -439,7 +439,7 @@ class DatabaseBuilder(MarkdownTable):
             if cur.fetchone() is not None:
                 logging.debug(f"Test [{test[1]}] {test[2]} already in database, skipping...")
             else:        
-                logging.info(f"Adding new test [{test[1]}] {test[2]}")
+                logging.info(f"{nf_name}: {name}: [{test[1]}] {test[2]}")
 
             cur.execute("INSERT OR IGNORE INTO test VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", tuple(test))
             cur.execute("INSERT OR IGNORE INTO test_to_doc VALUES(?,?)", (name, test_hash))
