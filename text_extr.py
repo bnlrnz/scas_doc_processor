@@ -403,11 +403,10 @@ class DatabaseBuilder(MarkdownTable):
             logging.debug(f"Document {nf_name}: {name} already in database, skipping...")
             return
         
-        logging.info(f"{nf_name}: {name} new Document")
-
         cur.execute("INSERT OR IGNORE INTO doc VALUES(?,?,?,?,?,?)", (name, doc_number, nf_name, release, mid_v, min_v))
         con.commit()
 
+        log_msg_collector = []
         for r in self.values:
             test = [
                 "",
@@ -438,13 +437,17 @@ class DatabaseBuilder(MarkdownTable):
             cur.execute("SELECT * FROM test WHERE test_id=?", (test_hash, ))
             if cur.fetchone() is not None:
                 logging.debug(f"Test [{test[1]}] {test[2]} already in database, skipping...")
-            else:        
-                logging.info(f"{nf_name}: {name}: [{test[1]}] {test[2]}")
+            else:
+                log_msg_collector.append(f"{nf_name}: {name}: [{test[1]}] {test[2]}")
 
             cur.execute("INSERT OR IGNORE INTO test VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", tuple(test))
             cur.execute("INSERT OR IGNORE INTO test_to_doc VALUES(?,?)", (name, test_hash))
             con.commit()
-
+            
+        logging.info(f"{nf_name}: {name}: New Document ({len(log_msg_collector)} new tests)")
+        for test in log_msg_collector:
+            logging.info(f"{test}")
+        
 class PytestStub(MarkdownTable):
     table_entries = OrderedDict([
         ("Section", "section_nr"),
