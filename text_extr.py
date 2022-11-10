@@ -181,6 +181,7 @@ def md_unescape(s):
     # double_escaped = '\';<>*~'
     # for l in double_escaped:
     #     s = s.replace('\\\\'+l, l)
+    s = re.sub(r"(?i)[*]+(Test Case)\b[:*]+.*", "", s)
     s = s.replace("NOTE", "> NOTE")
     p = re.compile(r"\*(?P<num>\d{1,2})\*")
     s = p.sub(r"\g<num>", s)
