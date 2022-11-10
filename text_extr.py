@@ -78,7 +78,7 @@ class SCAS_Parser(object):
         PE(None, rpfx + r"[*]+Purpose[:*]+(?P<purpose>.*)", True),
         PE(None, rpfx + r"[*]+Procedure and execution steps[:*]+.*", False),
         PE(None, rpfx + r"(?P<pre_conditions>)[*]+Pre-Conditions[:*]+.*", True),
-        PE(None, rpfx + r"(?P<exec_steps>)[*]+Execution Steps[:*]+.*", True),
+        PE(None, rpfx + r"(?P<exec_steps>)[*]+Execution( Step)?[s]?[:*]+.*", True),
         PE(None, rpfx + r"(?P<exp_results>)[*]+Expected Results[:*]+.*", True),
         PE(None, rpfx + r"(?P<evidence_form>)[*]+Expected format of evidence[:*]+.*", True)
     ]
