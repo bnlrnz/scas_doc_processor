@@ -9,6 +9,7 @@ from collections import namedtuple, OrderedDict
 from typing import List
 import logging
 import pathlib
+import argparse
 
 SCRIPT_PATH = pathlib.Path(__file__).parent.resolve()
 
@@ -611,42 +612,36 @@ def test():
 
 
 def main(argv=sys.argv):
+
+    argparser = argparse.ArgumentParser()
+
+    argparser.add_argument_group()
+    argparser.add_argument("-ot", "--overview_table", help="create overview table for confluence", action='store_true')
+    argparser.add_argument("-dt", "--detailed_table", help="create detailed table for confluence",  action='store_true')
+    argparser.add_argument("-aist", "--ais_table", help="create ais table for confluence",  action='store_true')
+    argparser.add_argument("-p", "--python", help="create python test stubs for all tests is markdown file",  action='store_true')
+    argparser.add_argument("-sql",  help="append all test cases to database (create if not existent)",  action='store_true')
+    argparser.add_argument("markdown_file", help="the SCAS test markdown file ", type=str)
+    argparser.parse_args()
+
     parser = SCAS_Parser()
-    if len(argv) > 1 and sys.argv[1] == "-test":
-        test()
 
-    elif len(argv) > 2 and argv[1] == '-tree':
-        parser.parse_file(argv[2])
-        logging.debug("----DocTree----")
-        debug_tree(parser.doc)
+    parser.parse_file(argparser.markdown_file)
 
-    elif len(argv) > 2 and argv[1] == '-ot':
-        parser.parse_file(argv[2])
+    if argparser.overview_table:
         OverviewTable(parser.doc).print()
 
-    elif len(argv) > 2 and argv[1] == '-dt':
-        parser.parse_file(argv[2])
+    if argparser.detailed_table:
         DetailsTable(parser.doc).print()
 
-    elif len(argv) > 2 and argv[1] == '-aist':
-        parser.parse_file(argv[2])
+    if argparser.ais_table:
         AISTable(parser.doc).print()
-
-    elif len(argv) > 2 and argv[1] == '-t':
-        parser.parse_file(argv[2])
-        OverviewTable(parser.doc).print()
-        DetailsTable(parser.doc).print()
     
-    elif len(argv) > 2 and argv[1] == '-p':
-        parser.parse_file(argv[2])
+    if argparser.python:
         PytestStub(parser.doc).print()
 
-    elif len(argv) > 2 and argv[1] == '-sql':
-        parser.parse_file(argv[2])
+    if argparser.sql:
         DatabaseBuilder(parser.doc).print()
-
-    else:
-        print("usage:" + argv[0] + " [-test|-t|-ot|-dt|-p|-tree|-aist|-sql] input.md")
 
 
 if __name__ == "__main__":
