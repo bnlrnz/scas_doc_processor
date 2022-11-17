@@ -626,25 +626,25 @@ def main(argv=sys.argv):
     argparser.add_argument("-p", "--python", help="create python test stubs for all tests is markdown file",  action='store_true')
     argparser.add_argument("-sql",  help="append all test cases to database (create if not existent)",  action='store_true')
     argparser.add_argument("markdown_file", help="the SCAS test markdown file ", type=str)
-    argparser.parse_args()
+    args = argparser.parse_args()
 
     parser = SCAS_Parser()
 
-    parser.parse_file(argparser.markdown_file)
+    parser.parse_file(args.markdown_file)
 
-    if argparser.overview_table:
+    if args.overview_table:
         OverviewTable(parser.doc).print()
 
-    if argparser.detailed_table:
+    if args.detailed_table:
         DetailsTable(parser.doc).print()
 
-    if argparser.ais_table:
+    if args.ais_table:
         AISTable(parser.doc).print()
     
-    if argparser.python:
+    if args.python:
         PytestStub(parser.doc).print()
 
-    if argparser.sql:
+    if args.sql:
         DatabaseBuilder(parser.doc).print()
 
 
