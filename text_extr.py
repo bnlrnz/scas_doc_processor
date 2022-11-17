@@ -13,7 +13,7 @@ import argparse
 
 SCRIPT_PATH = pathlib.Path(__file__).parent.resolve()
 
-logging.basicConfig(filename=f'{SCRIPT_PATH}/update.log', level=logging.INFO, format='%(asctime)s [%(levelname)-5.5s] %(message)s')
+logging.basicConfig(filename=f'{SCRIPT_PATH}/update.log', level=logging.INFO, format='%(asctime)s [%(levelname)-5.5s] %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
 
 # Tool to extract Text based on a template from Markdown
 # pandoc document.docx -o document.md
@@ -71,15 +71,15 @@ class SCAS_Parser(object):
         PE(None, rpfx + r"[*]+Requirement Name[:*]+ (?P<req_name>.+)", False),
         PE(None, rpfx + r"[*]+Requirement Reference[:*]+ (?P<req_ref>.+)", True),
         PE(None, rpfx + r"[*]+Requirement Description[:*]+(?P<req_desc>.*)", True),
-        PE(None, rpfx + r"[*]+Threat References[:*]+(?P<threat_refs>.*)", True),
+        PE(None, rpfx + r"[*]+Threat Reference[s]?[:*]+(?P<threat_refs>.*)", True),
         PE(Testcase, rpfx + r"(?P<testcase>)[*]+Test Case (?P<test_nr>\d+).*", False),
         PE(Testcase, rpfx + r"(?P<testcase>)[*]+Test Case[:*]+.*", False),
         PE(None, rpfx + r"[*]+Test Name[:*]+ (?P<test_name>.+)", False),
         PE(None, rpfx + r"[*]+Security Objective References[:*]+ (?P<sec_obj_refs>.*)", True),
         PE(None, rpfx + r"[*]+Purpose[:*]+(?P<purpose>.*)", True),
         PE(None, rpfx + r"[*]+Procedure and execution steps[:*]+.*", False),
-        PE(None, rpfx + r"(?P<pre_conditions>)[*]+Pre-Conditions[:*]+.*", True),
-        PE(None, rpfx + r"(?P<exec_steps>)[*]+Execution Steps[:*]+.*", True),
+        PE(None, rpfx + r"(?P<pre_conditions>)[*]+Pre-Condition[s]?[:*]+.*", True),
+        PE(None, rpfx + r"(?P<exec_steps>)[*]+Execution( Step)?[s]?[:*]+.*", True),
         PE(None, rpfx + r"(?P<exp_results>)[*]+Expected Results[:*]+.*", True),
         PE(None, rpfx + r"(?P<evidence_form>)[*]+Expected format of evidence[:*]+.*", True)
     ]
@@ -182,6 +182,7 @@ def md_unescape(s):
     # double_escaped = '\';<>*~'
     # for l in double_escaped:
     #     s = s.replace('\\\\'+l, l)
+    s = re.sub(r"(?i)[*]+(Test Case)\b[:*]+.*", "", s)
     s = s.replace("NOTE", "> NOTE")
     p = re.compile(r"\*(?P<num>\d{1,2})\*")
     s = p.sub(r"\g<num>", s)
@@ -404,11 +405,10 @@ class DatabaseBuilder(MarkdownTable):
             logging.debug(f"Document {nf_name}: {name} already in database, skipping...")
             return
         
-        logging.info(f"Adding new document {nf_name}: {name}")
-
         cur.execute("INSERT OR IGNORE INTO doc VALUES(?,?,?,?,?,?)", (name, doc_number, nf_name, release, mid_v, min_v))
         con.commit()
 
+        log_msg_collector = []
         for r in self.values:
             test = [
                 "",
@@ -439,13 +439,17 @@ class DatabaseBuilder(MarkdownTable):
             cur.execute("SELECT * FROM test WHERE test_id=?", (test_hash, ))
             if cur.fetchone() is not None:
                 logging.debug(f"Test [{test[1]}] {test[2]} already in database, skipping...")
-            else:        
-                logging.info(f"Adding new test [{test[1]}] {test[2]}")
+            else:
+                log_msg_collector.append(f"{nf_name}: {name}: [{test[1]}] {test[2]}")
 
             cur.execute("INSERT OR IGNORE INTO test VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", tuple(test))
             cur.execute("INSERT OR IGNORE INTO test_to_doc VALUES(?,?)", (name, test_hash))
             con.commit()
-
+            
+        logging.info(f"{nf_name}: {name}: New Document ({len(log_msg_collector)} new tests)")
+        for test in log_msg_collector:
+            logging.info(f"{test}")
+        
 class PytestStub(MarkdownTable):
     table_entries = OrderedDict([
         ("Section", "section_nr"),
