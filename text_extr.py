@@ -424,7 +424,7 @@ class DatabaseBuilder(MarkdownTable):
                 r[self.header_idx["pre_conditions"]],
                 r[self.header_idx["exec_steps"]],
                 r[self.header_idx["exp_results"]],
-                r[self.header_idx["evidence _form"]],
+                r[self.header_idx["evidence_form"]],
             ]
 
             for idx, element in enumerate(test):
