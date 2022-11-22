@@ -447,7 +447,7 @@ class DatabaseBuilder(MarkdownTable):
             cur.execute("INSERT OR IGNORE INTO test_to_doc VALUES(?,?)", (name, test_hash))
             con.commit()
             
-        logging.info(f"{nf_name}: {name}: New Document ({len(log_msg_collector)} new tests)")
+        logging.info(f"{nf_name}: {name}: New Document ({len(log_msg_collector)} new/modified tests of {len(self.values)} total tests)")
         for test in log_msg_collector:
             logging.info(f"{test}")
         
