@@ -424,7 +424,7 @@ class DatabaseBuilder(MarkdownTable):
                 r[self.header_idx["pre_conditions"]],
                 r[self.header_idx["exec_steps"]],
                 r[self.header_idx["exp_results"]],
-                r[self.header_idx["evidence_form"]],
+                r[self.header_idx["evidence _form"]],
             ]
 
             for idx, element in enumerate(test):
@@ -464,19 +464,33 @@ class PytestStub(MarkdownTable):
         ])
 
     def print(self):
-        folder = self.file_name.split('.md')[0].replace('-', '_')
-        nice_name = self.doc_nr_nf_name.get(folder.split("_")[0], "")
-        version = folder.split("_")[1]
+        name = self.file_name.split('.md')[0].replace('-', '_')
+        nice_name = self.doc_nr_nf_name.get(name.split("_")[0], "")
+        doc_num = name.split("_")[0]
+        version = name.split("_")[1]
+        release_char = version[0]
+        release_number = ord(release_char) - 87
+
+        release_folder = f"Rel_{release_number}"
+
+        if not os.path.isdir(f"{release_folder}"):
+            os.mkdir(f"{release_folder}")
+        
+        folder = doc_num
         if len(nice_name) > 0:
             folder = folder + "_" + nice_name
-        os.mkdir(f"{folder}")
+        
+        if not os.path.isdir(f"{release_folder}/{folder}"):
+            os.mkdir(f"{release_folder}/{folder}")
+        
         for r in self.values:
-            test_file_name = f"{folder}/test_{folder}_{r[self.header_idx['section_nr']].replace('.','_')}.py"
+            test_file_name = f"{release_folder}/{folder}/{doc_num}_{version}_{r[self.header_idx['section_nr']].replace('.','_')}.py"
             with open(test_file_name, "w") as f:
                 print(f"#!/usr/bin/python3", file=f)
                 print(f"", file=f)
                 print(f"from pytest import skip", file=f)
                 print(f"", file=f)
+                print(f"# Function: {nice_name}", file=f)
                 print(f"# Source: {self.file_name}", file=f)
                 print(f"# Section: {r[self.header_idx['section_nr']]}", file=f)
                 print(f"# Title: {r[self.header_idx['section_title']]}", file=f)
@@ -501,13 +515,13 @@ class PytestStub(MarkdownTable):
                 if len(test_name) < 1:
                     # no testname available
                     section_nr = r[self.header_idx['section_nr']].replace(".", "_").replace('*', '').replace('-', '_').replace('/', '_')
-                    print(f"def test_{folder}_{section_nr}():", file=f)
+                    print(f"def test_{doc_num}_{version}_{section_nr}():", file=f)
                     if len(r[self.header_idx['exec_steps']]) < 1:
                         print(f"\tskip('Missing test case name, missing steps...')", file=f)
                     else:
                         print(f"\tskip('Missing test case name...')", file=f)
                 else:
-                    print(f"def test_{folder}_{test_name}():", file=f)
+                    print(f"def test_{doc_num}_{version}_{test_name}():", file=f)
                     print(f"\tskip('Not implemented...')", file=f)
 
 class AISTable(MarkdownTable):
