@@ -184,6 +184,7 @@ def md_unescape(s):
     #     s = s.replace('\\\\'+l, l)
     s = re.sub(r"(?i)[*]+(Test Case)\b[:*]+.*", "", s)
     s = s.replace("NOTE", "> NOTE")
+    s = s.replace("\xad", "")
     p = re.compile(r"\*(?P<num>\d{1,2})\*")
     s = p.sub(r"\g<num>", s)
     s = '\n'.join([line.strip() for line in s.splitlines()])
@@ -495,7 +496,7 @@ class PytestStub(MarkdownTable):
                 print(f"", file=f)
 
                 test_name = r[self.header_idx['test_name']].replace(" ", "_").replace("\*", "_STAR")
-                test_name = test_name.replace('*', '').replace('-', '_').replace('/', '_')
+                test_name = test_name.replace('*', '').replace('-', '_').replace('/', '_').replace("\xad", "").replace('__', '_')
 
                 if len(test_name) < 1:
                     # no testname available
