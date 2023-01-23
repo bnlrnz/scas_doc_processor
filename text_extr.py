@@ -74,7 +74,7 @@ class SCAS_Parser(object):
         PE(None, rpfx + r"[*]+Threat Reference[s]?[:*]+(?P<threat_refs>.*)", True),
         PE(Testcase, rpfx + r"(?P<testcase>)[*]+Test Case (?P<test_nr>\d+).*", False),
         PE(Testcase, rpfx + r"(?P<testcase>)[*]+Test Case[:*]+.*", False),
-        PE(None, rpfx + r"[*]+Test Name[:*]+ (?P<test_name>.+)", False),
+        PE(None, rpfx + r"([*]?)+Test Name([:*]?)+(?P<test_name>.+)", False),
         PE(None, rpfx + r"[*]+Security Objective References[:*]+ (?P<sec_obj_refs>.*)", True),
         PE(None, rpfx + r"[*]+Purpose[:*]+(?P<purpose>.*)", True),
         PE(None, rpfx + r"[*]+Procedure and execution steps[:*]+.*", False),
