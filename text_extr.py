@@ -261,6 +261,7 @@ class MarkdownTable(object):
         "33116" : "MME",
         "33117" : "General",
         "33216" : "eNB",
+        "33226" : "IMS",
         "33250" : "PGW",
         "33326" : "NSSAAF",
         "33511" : "gNB",
@@ -275,10 +276,11 @@ class MarkdownTable(object):
         "33520" : "N3IWF",
         "33521" : "NWDAF",
         "33522" : "SCP",
+        "33523" : "split gNB",
         "33526" : "MnF",
         "33527" : "VirtNP3GPP",
         "33537" : "AKMA_AAnF",
-        "33742" : "spit_gNB",
+        "33742" : "spit_gNB (draft)",
         "33818" : "VirtNP",
     }
 
