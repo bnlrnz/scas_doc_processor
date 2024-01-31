@@ -1,15 +1,16 @@
 #!/usr/bin/python3
-import sys,re,os
-import copy
-import traceback
-import sqlite3
-import hashlib
-from enum import Enum
-from collections import namedtuple, OrderedDict
-from typing import List
-import logging
-import pathlib
 import argparse
+import copy
+import hashlib
+import logging
+import os
+import pathlib
+import re
+import sqlite3
+import sys
+from collections import OrderedDict, namedtuple
+from enum import Enum
+from textwrap import fill
 
 SCRIPT_PATH = pathlib.Path(__file__).parent.resolve()
 
@@ -453,6 +454,12 @@ class DatabaseBuilder(MarkdownTable):
         for test in log_msg_collector:
             logging.info(f"{test}")
         
+
+def wrap_text(text: str) -> str:
+    lines = map(lambda t: fill(t, 97, subsequent_indent="#\t"), text.split("\n"))
+    return "\n".join(lines)
+
+
 class PytestStub(MarkdownTable):
     table_entries = OrderedDict([
         ("Section", "section_nr"),
@@ -484,32 +491,32 @@ class PytestStub(MarkdownTable):
         
         if not os.path.isdir(f"{release_folder}/{folder}"):
             os.mkdir(f"{release_folder}/{folder}")
-        
+
         for r in self.values:
-            test_file_name = f"{release_folder}/{folder}/{doc_num}_{version}_{r[self.header_idx['section_nr']].replace('.','_')}.py"
+            test_file_name = f"{release_folder}/{folder}/test_{doc_num}_{version}_{r[self.header_idx['section_nr']].replace('.','_')}.py"
             with open(test_file_name, "w") as f:
-                print(f"#!/usr/bin/python3", file=f)
-                print(f"", file=f)
-                print(f"from pytest import skip", file=f)
-                print(f"", file=f)
-                print(f"# Function: {nice_name}", file=f)
-                print(f"# Source: {self.file_name}", file=f)
-                print(f"# Section: {r[self.header_idx['section_nr']]}", file=f)
-                print(f"# Title: {r[self.header_idx['section_title']]}", file=f)
+                print("#!/usr/bin/python3", file=f)
+                print("", file=f)
+                print("from pytest import skip", file=f)
+                print("", file=f)
+                print(f"# Function: {wrap_text(nice_name)}", file=f)
+                print(f"# Source: {wrap_text(self.file_name)}", file=f)
+                print(f"# Section: {wrap_text(r[self.header_idx['section_nr']])}", file=f)
+                print(f"# Title: {wrap_text(r[self.header_idx['section_title']])}", file=f)
                 purpose = r[self.header_idx['purpose']].replace('<br><br>  ', '\n# ').replace('<br><br> ', '\n# ')
-                print(f"# Purpose:\n# {purpose}", file=f)
-                print(f"#", file=f)
-                print(f"# Execution Steps:", file=f)
-                print(f"# ----------------", file=f)
+                print(f"# Purpose:\n# {wrap_text(purpose)}", file=f)
+                print("#", file=f)
+                print("# Execution Steps:", file=f)
+                print("# ----------------", file=f)
                 steps = r[self.header_idx['exec_steps']].replace('<br><br>  ', '\n# ').replace('<br><br> ', '\n# ')
-                print(f"# {steps}", file=f)
-                print(f"#", file=f)
-                print(f"# Expected Results:", file=f)
-                print(f"# ----------------", file=f)
+                print(f"# {wrap_text(steps)}", file=f)
+                print("#", file=f)
+                print("# Expected Results:", file=f)
+                print("# ----------------", file=f)
                 results = r[self.header_idx['exp_results']].replace('<br><br>  ', '\n# ').replace('<br><br> ', '\n# ')
-                print(f"# {results}", file=f)
-                print(f"", file=f)
-                print(f"", file=f)
+                print(f"# {wrap_text(results)}", file=f)
+                print("", file=f)
+                print("", file=f)
 
                 test_name = r[self.header_idx['test_name']].replace(" ", "_").replace("\*", "_STAR")
                 test_name = test_name.replace('*', '').replace('-', '_').replace('/', '_').replace("\xad", "").replace('__', '_')
@@ -519,12 +526,12 @@ class PytestStub(MarkdownTable):
                     section_nr = r[self.header_idx['section_nr']].replace(".", "_").replace('*', '').replace('-', '_').replace('/', '_')
                     print(f"def test_{doc_num}_{version}_{section_nr}():", file=f)
                     if len(r[self.header_idx['exec_steps']]) < 1:
-                        print(f"\tskip('Missing test case name, missing steps...')", file=f)
+                        print("\tskip('Missing test case name, missing steps...')", file=f)
                     else:
-                        print(f"\tskip('Missing test case name...')", file=f)
+                        print("\tskip('Missing test case name...')", file=f)
                 else:
                     print(f"def test_{doc_num}_{version}_{test_name}():", file=f)
-                    print(f"\tskip('Not implemented...')", file=f)
+                    print("\tskip('Not implemented...')", file=f)
 
 class AISTable(MarkdownTable):
     table_entries = OrderedDict([
