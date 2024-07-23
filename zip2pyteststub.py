@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/env python
 import os
 import sys
 import zipfile
@@ -48,8 +48,8 @@ def main(argv=sys.argv):
     files = []
 
     if len(argv) > 2 and argv[1] == "-d":
-        files.append(argv[2])        
-        
+        files.append(argv[2])
+
     if len(argv) > 2 and argv[1] == "-f":
         for filename in os.listdir(argv[2]):
             if filename.endswith(".zip"):

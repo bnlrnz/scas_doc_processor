@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/env python
 import os
 import sys
 import re
@@ -40,7 +40,7 @@ def convert(filename, path=None):
     logging.debug(f"Converting {docx_file} to markdown...")
     subprocess.call(['pandoc', docx_file, '-o', md_file])
     logging.debug(f"Converting {docx_file} to markdown... Done!")
-    
+
     if os.path.exists(docx_file):
         os.remove(docx_file)
 
@@ -61,7 +61,7 @@ def main(argv=sys.argv):
 
     if len(argv) > 2 and argv[1] == "-d":
         convert(argv[2], None)
-        
+
     if len(argv) > 2 and argv[1] == "-f":
         file_list = os.listdir(argv[2])
         file_list.sort()
