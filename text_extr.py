@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+
 import argparse
 import copy
 import hashlib
@@ -310,7 +311,7 @@ class MarkdownTable(object):
 
         if self.markdown_flavour == MarkdownFlavour.MARKDOWN:
             print("<!--- use markdown syntax inside markdown macro when inserting in confluence -->")
-            
+
         if self.markdown_flavour == MarkdownFlavour.CONFLUENCE:
             print("<!--- use confluence wiki syntax inside markdown macro when inserting in confluence -->")
 
@@ -319,7 +320,7 @@ class MarkdownTable(object):
                 for i, (h, k) in enumerate(self.table_entries.items()):
                     if h == "Section" and self.markdown_flavour == MarkdownFlavour.MARKDOWN:
                         # confluence treats headings as anchors, if we put this here, we do not have to put the anchors by hand
-                        print(f"### {r[self.header_idx[k]]}") 
+print(f"### {r[self.header_idx[k]]}")
                     if i == 1 and self.markdown_flavour == MarkdownFlavour.MARKDOWN:
                         print("|:------|:-----|")
                     if not k:
@@ -387,7 +388,7 @@ class DatabaseBuilder(MarkdownTable):
         ("Expected Results", "exp_results"),
         ("Expected format of evidence", "evidence_form")
         ])
-    
+
     def print(self):
         con = sqlite3.connect("scas.db")
         cur = con.cursor()
@@ -408,7 +409,7 @@ class DatabaseBuilder(MarkdownTable):
         if cur.fetchone() is not None:
             logging.debug(f"Document {nf_name}: {name} already in database, skipping...")
             return
-        
+
         cur.execute("INSERT OR IGNORE INTO doc VALUES(?,?,?,?,?,?)", (name, doc_number, nf_name, release, mid_v, min_v))
         con.commit()
 
@@ -449,11 +450,11 @@ class DatabaseBuilder(MarkdownTable):
             cur.execute("INSERT OR IGNORE INTO test VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", tuple(test))
             cur.execute("INSERT OR IGNORE INTO test_to_doc VALUES(?,?)", (name, test_hash))
             con.commit()
-            
+
         logging.info(f"{nf_name}: {name}: New Document ({len(log_msg_collector)} new/modified tests of {len(self.values)} total tests)")
         for test in log_msg_collector:
             logging.info(f"{test}")
-        
+
 
 def wrap_text(text: str) -> str:
     lines = map(lambda t: fill(t, 97, subsequent_indent="#\t"), text.split("\n"))
@@ -484,11 +485,11 @@ class PytestStub(MarkdownTable):
 
         if not os.path.isdir(f"{release_folder}"):
             os.mkdir(f"{release_folder}")
-        
+
         folder = doc_num
         if len(nice_name) > 0:
             folder = folder + "_" + nice_name
-        
+
         if not os.path.isdir(f"{release_folder}/{folder}"):
             os.mkdir(f"{release_folder}/{folder}")
 
@@ -553,7 +554,7 @@ class AISTable(MarkdownTable):
     def print(self):
         print(f"<!--- {self.__class__.__name__} -->")
         print("<!--- use markdown syntax inside markdown macro when inserting in confluence -->")
-            
+
         for r in self.values:
             if r == "dummy":
                 continue
@@ -563,7 +564,7 @@ class AISTable(MarkdownTable):
                 else:
                     v = r[self.header_idx[k]]
                     v = md_unescape(v)
-                
+
                 if h == "Section":
                     print(f"**{h} {v}** {r[self.header_idx['section_title']]}\n")
                 elif h == "Section Title":
@@ -667,7 +668,7 @@ def main(argv=sys.argv):
 
     if args.ais_table:
         AISTable(parser.doc).print()
-    
+
     if args.python:
         PytestStub(parser.doc).print()
 
@@ -677,4 +678,3 @@ def main(argv=sys.argv):
 
 if __name__ == "__main__":
     main()
-
