@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
 import os
 import sys
 import re
@@ -45,6 +45,7 @@ def convert(filename, path=None):
         os.remove(docx_file)
 
     logging.debug(f"Building db...")
+    print(f"{SCRIPT_PATH}")
     subprocess.run([f'{SCRIPT_PATH}/text_extr.py', '-sql', md_file])
     logging.debug(f"Building db... Done!")
 
