@@ -15,7 +15,7 @@ from textwrap import fill
 
 SCRIPT_PATH = pathlib.Path(__file__).parent.resolve()
 
-logging.basicConfig(filename=f'{SCRIPT_PATH}/update.log', level=logging.INFO, format='%(asctime)s [%(levelname)-5.5s] %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
+logging.basicConfig(filename=f'{SCRIPT_PATH}/update.log', level=logging.WARNING, format='%(asctime)s [%(levelname)-5.5s] %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
 
 # Tool to extract Text based on a template from Markdown
 # pandoc document.docx -o document.md
@@ -48,7 +48,6 @@ class Section(TmplClass):
     req_name = ""
     req_ref = ""
     req_desc = ""
-    sec_obj_refs = ""
     threat_refs = ""
     testcase = [] # type: List[Testcase]
     _type_testcase = Testcase
@@ -74,13 +73,10 @@ class SCAS_Parser(object):
         PE(None, rpfx + r"[*]+Requirement Reference[:*]+ (?P<req_ref>.+)", True),
         PE(None, rpfx + r"[*]+Requirement Description[:*]+(?P<req_desc>.*)", True),
         PE(None, rpfx + r"[*]+Threat Reference[s]?[:*]+(?P<threat_refs>.*)", True),
-        PE(Testcase, rpfx + r"(?P<testcase>)[*]+Test Case (?P<test_nr>\d+).*", False),
-        PE(Testcase, rpfx + r"(?P<testcase>)[*]+Test Case[:*]+.*", False),
-        PE(None, rpfx + r"([*]?)+Test Name([:*]?)+(?P<test_name>.+)", False),
-        PE(None, rpfx + r"[*]+Security Objective References[:*]+ (?P<sec_obj_refs>.*)", True),
+        PE(None, rpfx + r"(?:(?P<header>(?:\*+)?Test Name(?:[:*]+)?\s*(?:\n\s*)?))?(?P<test_name>(?(header)[^\r\n]+|TC_\S+))", False),
+        # TODO the purpose for the UDR scas does not get captured, because there are no md stars around it
         PE(None, rpfx + r"[*]+Purpose[:*]+(?P<purpose>.*)", True),
-        PE(None, rpfx + r"[*]+Procedure and execution steps[:*]+.*", False),
-        PE(None, rpfx + r"(?P<pre_conditions>)[*]+Pre-Condition[s]?[:*]+.*", True),
+        PE(None, rpfx + r"(?P<pre_conditions>)[*]?+Pre-Condition[s]?[:*]?+.*", True),
         PE(None, rpfx + r"(?P<exec_steps>)[*]+Execution( Step)?[s]?[:*]+.*", True),
         PE(None, rpfx + r"(?P<exp_results>)[*]+Expected Results[:*]+.*", True),
         PE(None, rpfx + r"(?P<evidence_form>)[*]+Expected format of evidence[:*]+.*", True)
@@ -177,14 +173,18 @@ class SCAS_Parser(object):
 # we got to do all this stuff because the formatting in the original documents is a fucking mess
 def md_unescape(s):
     s = s.replace("<br>", "\n")
-    s = s.replace("\)", ".")
+    s = s.replace(r"\)", ".")
     escaped = '_"[].-\';<>*~'
     for l in escaped:
         s = s.replace('\\'+l, l)
-    # double_escaped = '\';<>*~'
-    # for l in double_escaped:
-    #     s = s.replace('\\\\'+l, l)
-    s = re.sub(r"(?i)[*]+(Test Case)\b[:*]+.*", "", s)
+    s = s.replace("***Test Case**:*", "")
+    s = s.replace("*Test Case:*", "")
+    s = s.replace("*Test case:*", "")
+    s = s.replace("*Test Case*:", "")
+    s = s.replace("*Test case*:", "")
+    s = s.replace("Test case:", "")
+    s = s.replace("**Procedure and execution steps:**", "")
+    s = s.replace("Procedure and execution steps:", "")
     s = s.replace("NOTE", "> NOTE")
     s = s.replace("\xad", "")
     p = re.compile(r"\*(?P<num>\d{1,2})\*")
@@ -281,6 +281,9 @@ class MarkdownTable(object):
         "33523" : "split gNB",
         "33526" : "MnF",
         "33527" : "VirtNP3GPP",
+        "33528" : "PCF",
+        "33529" : "SMSF",
+        "33530" : "UDR",
         "33537" : "AKMA_AAnF",
         "33742" : "spit_gNB (draft)",
         "33818" : "VirtNP",
@@ -320,7 +323,7 @@ class MarkdownTable(object):
                 for i, (h, k) in enumerate(self.table_entries.items()):
                     if h == "Section" and self.markdown_flavour == MarkdownFlavour.MARKDOWN:
                         # confluence treats headings as anchors, if we put this here, we do not have to put the anchors by hand
-print(f"### {r[self.header_idx[k]]}")
+                        print(f"### {r[self.header_idx[k]]}")
                     if i == 1 and self.markdown_flavour == MarkdownFlavour.MARKDOWN:
                         print("|:------|:-----|")
                     if not k:
@@ -434,6 +437,31 @@ class DatabaseBuilder(MarkdownTable):
             for idx, element in enumerate(test):
                 test[idx] = md_unescape(element)
 
+            if len(test[4]) < 2:
+                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: test name is weird [{test[4]}]")
+            
+            if len(test[7]) == 0:
+                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty requirement description.")
+                        
+            if len(test[8]) == 0:
+                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty purpose.")
+            
+            if len(test[9]) == 0:
+                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty pre-conditions.")
+
+            if len(test[10]) == 0:
+                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty execution steps.")
+
+            if len(test[11]) == 0:
+                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty expected results.")
+                
+            if len(test[12]) == 0:
+                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty format of evidence.")
+            
+            if not(len(test[7]) != 0 or len(test[8]) != 0 or len(test[9]) != 0 or len(test[10]) != 0 or len(test[11]) != 0 or len(test[12]) != 0):
+                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]} seems to be empty, skipping...")
+                continue
+
             m = hashlib.md5()
             for s in test:
                 m.update(s.encode())
@@ -519,7 +547,7 @@ class PytestStub(MarkdownTable):
                 print("", file=f)
                 print("", file=f)
 
-                test_name = r[self.header_idx['test_name']].replace(" ", "_").replace("\*", "_STAR")
+                test_name = r[self.header_idx['test_name']].replace(" ", "_").replace(r"\*", "_STAR")
                 test_name = test_name.replace('*', '').replace('-', '_').replace('/', '_').replace("\xad", "").replace('__', '_')
 
                 if len(test_name) < 1:
