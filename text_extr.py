@@ -68,21 +68,22 @@ class SCAS_Parser(object):
     # Type is to be used for the first empty match-group
     entries = [
         PE(Section, rpfx + r"(?P<section>)^.*?#{3,5} (?P<section_nr>[.0-9]+) (?P<section_title>.?[^\{,\n,\r]+)", False),
+        PE(None, r"(?P<end_of_content>)^#{5,8} Annex", False), # parsing after the annex can lead to weird things
         PE(None, r"(?P<multiline_end>)^##", False),
-        PE(None, rpfx + r"[*]+Requirement Name[:*]+ (?P<req_name>.+)", False),
-        PE(None, rpfx + r"[*]+Requirement Reference[:*]+ (?P<req_ref>.+)", True),
-        PE(None, rpfx + r"[*]+Requirement Description[:*]+(?P<req_desc>.*)", True),
-        PE(None, rpfx + r"[*]+Threat Reference[s]?[:*]+(?P<threat_refs>.*)", True),
-        PE(None, rpfx + r"(?:(?P<header>(?:\*+)?Test Name(?:[:*]+)?\s*(?:\n\s*)?))?(?P<test_name>(?(header)[^\r\n]+|TC_\S+))", False),
-        # TODO the purpose for the UDR scas does not get captured, because there are no md stars around it
-        PE(None, rpfx + r"[*]+Purpose[:*]+(?P<purpose>.*)", True),
-        PE(None, rpfx + r"(?P<pre_conditions>)[*]?+Pre-Condition[s]?[:*]?+.*", True),
-        PE(None, rpfx + r"(?P<exec_steps>)[*]+Execution( Step)?[s]?[:*]+.*", True),
-        PE(None, rpfx + r"(?P<exp_results>)[*]+Expected Results[:*]+.*", True),
-        PE(None, rpfx + r"(?P<evidence_form>)[*]+Expected format of evidence[:*]+.*", True)
+        PE(None, rpfx + r"Requirement Name[:]+ (?P<req_name>.+)", False),
+        PE(None, rpfx + r"Requirement Reference[:]+(?P<req_ref>.+)", True),
+        PE(None, rpfx + r"Requirement Description[:]+(?P<req_desc>.*)", True),
+        PE(None, rpfx + r"Threat Reference[s]?[:]+(?P<threat_refs>.*)", True),
+        PE(None, rpfx + r"(?:(?P<header>(?:\*+)?Test Name(?:[:]+)?\s*(?:\n\s*)?))?(?P<test_name>(?(header)[^\r\n]+|TC_\S+))", False),
+        PE(None, rpfx + r"Purpose[:]?+(?P<purpose>.*)", True),
+        PE(None, rpfx + r"Pre-Condition[s]?[:]?+(?P<pre_conditions>.*)", True),
+        PE(None, rpfx + r"Execution( Step)?[s]?[:]?+(?P<exec_steps>.*)", True),
+        PE(None, rpfx + r"Expected Results[:]?+(?P<exp_results>.*)", True),
+        PE(None, rpfx + r"Expected format of evidence[:]?+(?P<evidence_form>.*)", True)
     ]
 
     def __init__(self):
+        self.end_of_content = False
         self.multiline = None
         self.multiline_text = []
         self.doc = Document()
@@ -131,6 +132,12 @@ class SCAS_Parser(object):
                                 #logging.debug("_%s_ML: %s" % (ml_desc, ml_text))
                                 append_item(self.doc, ml_desc, ml_text)
 
+                            # check if end of tests has been reached
+                            if "end_of_content" == desc:
+                                self.end_of_content = True
+                                self.multiline = None
+                                return False    
+
                             # start a new multiline (multiline descriptor can only be the last per line)
                             if ml and i == last_idx:
                                 self.start_multiline(desc, m_val)
@@ -159,16 +166,29 @@ class SCAS_Parser(object):
         self.doc.doc_file = doc_file
         with open(doc_file, "r") as f:
             for i,l in enumerate(f.readlines()):
+                if self.end_of_content:
+                    break
+                
+                l = remove_markdown_syntax(l)
                 l = md_unescape(l)
 
                 try:
                     if self.parse_line(l):
                         continue # line was consumed
                 except NameError as e:
-                    die("Error for line: " + l, e)
+                    exit("Error for line: " + l, e)
 
                 if self.multiline != None:
                     self.multiline_text.append(l.strip(self.strip_pfx))
+
+def remove_markdown_syntax(text: str) -> str:
+    # Remove italic syntax: **text**
+    text = re.sub(r'\*\*([^*]+)\*\*', r'\1', text)
+    
+    # Remove bold syntax: *text*
+    text = re.sub(r'\*([^*]+)\*', r'\1', text)
+
+    return text
 
 # we got to do all this stuff because the formatting in the original documents is a fucking mess
 def md_unescape(s):
@@ -177,13 +197,9 @@ def md_unescape(s):
     escaped = '_"[].-\';<>*~'
     for l in escaped:
         s = s.replace('\\'+l, l)
-    s = s.replace("***Test Case**:*", "")
-    s = s.replace("*Test Case:*", "")
-    s = s.replace("*Test case:*", "")
-    s = s.replace("*Test Case*:", "")
-    s = s.replace("*Test case*:", "")
     s = s.replace("Test case:", "")
-    s = s.replace("**Procedure and execution steps:**", "")
+    s = s.replace("Test Case:", "")
+    s = s.replace("TEST CASE:", "")
     s = s.replace("Procedure and execution steps:", "")
     s = s.replace("NOTE", "> NOTE")
     s = s.replace("\xad", "")
@@ -437,6 +453,10 @@ class DatabaseBuilder(MarkdownTable):
             for idx, element in enumerate(test):
                 test[idx] = md_unescape(element)
 
+            if len(test[1]) < 3:
+                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: section number missing or wrong, skipping...")
+                continue
+            
             if len(test[4]) < 2:
                 logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: test name is weird [{test[4]}]")
             
