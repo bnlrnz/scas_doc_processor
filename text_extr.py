@@ -67,7 +67,7 @@ class SCAS_Parser(object):
     # Empty match group -> parser action, no data
     # Type is to be used for the first empty match-group
     entries = [
-        PE(Section, rpfx + r"(?P<section>)^.*?#{3,5} (?P<section_nr>[.0-9]+) (?P<section_title>.?[^\{,\n,\r]+)", False),
+        PE(Section, rpfx + r"(?P<section>)^.*?#{3,6} (?P<section_nr>[.0-9]+) (?P<section_title>.?[^\{,\n,\r]+)", False),
         PE(None, r"(?P<end_of_content>)^#{5,8} Annex", False), # parsing after the annex can lead to weird things
         PE(None, r"(?P<multiline_end>)^##", False),
         PE(None, rpfx + r"Requirement Name[:]+ (?P<req_name>.+)", False),
@@ -169,6 +169,9 @@ class SCAS_Parser(object):
                 if self.end_of_content:
                     break
                 
+                check_section_level(l, doc_file)
+                check_double_whitespace(l, doc_file)
+
                 l = remove_markdown_syntax(l)
                 l = md_unescape(l)
 
@@ -180,6 +183,37 @@ class SCAS_Parser(object):
 
                 if self.multiline != None:
                     self.multiline_text.append(l.strip(self.strip_pfx))
+
+def check_double_whitespace(text: str, file: str):
+    regex = r"[ ]{2,}"
+    res = re.search(regex, text)
+
+    if res:
+        logging.warning(f"{file}: White space error in: {text.replace("\n","")}")
+
+def check_section_level(text: str, file: str):
+    regex = r"^.*?(?P<section_level>#{1,6}) (?P<section_nr>[.0-9*]+) (?P<section_title>.?[^\{,\n,\r]+)"
+    res = re.match(regex, text)
+
+    if not res:
+        return
+
+    section_level = res.groups()[0]
+    section_number = res.groups()[1]
+    section_title = res.groups()[2]
+
+    section_level_num = len(section_level)
+
+    res = re.search(r"[^.0-9]+", section_number)
+
+    if res:
+        logging.warning(f"{file}: Section number does include invalid characters: {section_level} {section_number} {section_title}")
+
+    section_number_num = section_number.count(".") + 1
+
+    if section_level_num != section_number_num:
+        logging.warning(f"{file}: Section level and section number do not match: {section_level} {section_number} {section_title}")
+
 
 def remove_markdown_syntax(text: str) -> str:
     # Remove italic syntax: **text**
