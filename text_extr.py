@@ -34,6 +34,7 @@ class TmplClass:
 
 
 class Testcase(TmplClass):
+    header = ""
     test_nr = "1"
     test_name = ""
     purpose = ""
@@ -74,7 +75,7 @@ class SCAS_Parser(object):
         PE(None, rpfx + r"Requirement Reference[:]+(?P<req_ref>.+)", True),
         PE(None, rpfx + r"Requirement Description[:]+(?P<req_desc>.*)", True),
         PE(None, rpfx + r"Threat Reference[s]?[:]+(?P<threat_refs>.*)", True),
-        PE(None, rpfx + r"(?:(?P<header>(?:\*+)?Test Name(?:[:]+)?\s*(?:\n\s*)?))?(?P<test_name>(?(header)[^\r\n]+|TC_\S+))", False),
+        PE(None, rpfx + r"(?:(?P<header>(?:\*+)?Test Name(?:[*:]+)?\s*(?:\n*\s*)?))?(?P<test_name>(?(header)[^\r\n]+|TC_\S+))", False),
         PE(None, rpfx + r"Purpose[:]?+(?P<purpose>.*)", True),
         PE(None, rpfx + r"Pre-Condition[s]?[:]?+(?P<pre_conditions>.*)", True),
         PE(None, rpfx + r"Execution( Step)?[s]?[:]?+(?P<exec_steps>.*)", True),
@@ -130,7 +131,7 @@ class SCAS_Parser(object):
                             if self.multiline and self.multiline != desc:
                                 (ml_desc, ml_text) = self.end_multiline(desc, m_val)
                                 #logging.debug("_%s_ML: %s" % (ml_desc, ml_text))
-                                append_item(self.doc, ml_desc, ml_text)
+                                self.append_item(self.doc, ml_desc, ml_text)
 
                             # check if end of tests has been reached
                             if "end_of_content" == desc:
@@ -145,12 +146,12 @@ class SCAS_Parser(object):
                                 # create new object of etype (empty descriptor as first match_group)
                                 if i == 0 and m_val == '' and etype:
                                     cur_item = etype()
-                                    append_item(self.doc, desc, cur_item)
+                                    self.append_item(self.doc, desc, cur_item)
 
                                 # adding regular string - item
                                 elif "multiline_end" != desc and m_val:
                                     #logging.debug("_%s_: %s" % (desc, m_val))
-                                    append_item(self.doc, desc, m_val)
+                                    self.append_item(self.doc, desc, m_val)
                                 else:
                                     NameError("Parsing Error for: desc:%s val:%s" % (desc, m_val))
                         except LookupError as e2:
@@ -184,6 +185,35 @@ class SCAS_Parser(object):
                 if self.multiline != None:
                     self.multiline_text.append(l.strip(self.strip_pfx))
 
+    def append_item(self, o, attr, val):
+        attr_v = getattr(o, attr, None)
+        if attr_v != None:
+            if isinstance(attr_v, list):
+                attr_v.append(val)
+            else:
+                setattr(o, attr, val)
+            return True
+
+        #not found in object -> depth_search
+        for a in [i for i in o.__dict__.keys() if i[:1] != '_']:
+            av = getattr(o,a)
+            if isinstance(av, list) and not isinstance(av, str):
+                if len(av) == 0:
+                    # create a missing entry from the model
+                    _type = getattr(o, "_type_" + a)
+                    av.append(_type())
+                
+                # there is this edge case where one section contains multiple test cases, each starting with different test_name
+                if isinstance(av[-1], Testcase) and attr != "header" and attr == "test_name":
+                    at = getattr(av[-1], attr)
+                    # there is already something in the object... do not override, create new one
+                    if at != "":
+                        logging.warning(f"{self.doc.doc_file}: Attribute '{attr}' already set to '{at}'. Creating new Testcase for '{attr}' = '{val}'")
+                        _type = getattr(o, "_type_" + a)
+                        av.append(_type())
+                        
+                return self.append_item(av[-1], attr, val)
+    
 def check_double_whitespace(text: str, file: str):
     regex = r"[ ]{2,}"
     res = re.search(regex, text)
@@ -664,65 +694,6 @@ class AISTable(MarkdownTable):
                 else:
                     print(f"**{h}:**\n\n{v}\n")
             print("-"*40 + "\n")
-
-
-def append_item(o, attr, val):
-    attr_v = getattr(o, attr, None)
-    if attr_v != None:
-        if isinstance(attr_v, list):
-            attr_v.append(val)
-        else:
-            setattr(o, attr, val)
-        return True
-
-    #not found in object -> depth_search
-    for a in [i for i in o.__dict__.keys() if i[:1] != '_']:
-        av = getattr(o,a)
-        if isinstance(av, list) and not isinstance(av, str):
-            if len(av) == 0:
-                # create a missing entry from the model
-                _type = getattr(o, "_type_" + a)
-                av.append(_type())
-            return append_item(av[-1], attr, val)
-
-def test():
-    doc = Document()
-
-    append_item(doc, "section", Section())
-    append_item(doc, "section_nr", "1")
-    append_item(doc, "section_title", "section_1")
-    append_item(doc, "req_ref", 4211)
-
-    append_item(doc, "testcase", Testcase())
-    append_item(doc, "test_nr",  1)
-    append_item(doc, "test_name",  "test1.1")
-    append_item(doc, "evidence_form",  "guessed")
-
-    append_item(doc, "testcase", Testcase())
-    append_item(doc, "test_nr",  2)
-    append_item(doc, "test_name",  "test1.2")
-    append_item(doc, "evidence_form",  "guessed")
-
-    append_item(doc, "section", Section())
-    append_item(doc, "section_nr", "2")
-    append_item(doc, "section_title", "section_2")
-
-    append_item(doc, "testcase", Testcase())
-    append_item(doc, "test_nr",  3)
-    append_item(doc, "test_name",  "test2.1")
-    append_item(doc, "evidence_form",  "guestimated")
-
-    append_item(doc, "testcase", Testcase())
-    append_item(doc, "test_nr",  4)
-    append_item(doc, "test_name",  "test2.2")
-    append_item(doc, "evidence_form",  "guestimated")
-
-    append_item(doc, "testcase", Testcase())
-    append_item(doc, "test_nr",  5)
-    append_item(doc, "test_name",  "test2.3")
-    append_item(doc, "evidence_form",  "guestimated")
-
-    debug_tree(doc)
 
 
 def main(argv=sys.argv):

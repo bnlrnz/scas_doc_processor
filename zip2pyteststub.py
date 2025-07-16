@@ -24,7 +24,7 @@ def convert(filename):
     md_file = filename + ".md"
 
     print(f"Converting {docx_file} to markdown...")
-    subprocess.call(['pandoc', docx_file, '-o', md_file])
+    subprocess.call(['pandoc', docx_file, '--wrap=none', '-o', md_file])
     print(f"Converting {docx_file} to markdown... Done!")
 
     if os.path.exists(docx_file):
