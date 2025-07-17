@@ -35,7 +35,6 @@ class TmplClass:
 
 class Testcase(TmplClass):
     header = ""
-    test_nr = "1"
     test_name = ""
     purpose = ""
     pre_conditions = ""
@@ -440,7 +439,6 @@ class DetailsTable(MarkdownTable):
     table_entries = OrderedDict([
         ("Section", "section_nr"),
         ("Section Title", "section_title"),
-        #("Test Number", "test_nr"),
         ("Test Case", "test_name"),
         ("References", "req_ref"),
         ("Requirement Description", "req_desc"),
@@ -497,6 +495,8 @@ class DatabaseBuilder(MarkdownTable):
         con.commit()
 
         log_msg_collector = []
+        old_section_nr = None
+        test_counter = 2
         for r in self.values:
             test = [
                 "",
@@ -516,6 +516,15 @@ class DatabaseBuilder(MarkdownTable):
 
             for idx, element in enumerate(test):
                 test[idx] = md_unescape(element)
+
+            if old_section_nr != None and test[1] == old_section_nr:
+                # this is a section with multiple tests
+                test[2] = f"{test[2]} ({test_counter})"
+                test_counter = test_counter + 1
+            else:
+                test_counter = 2
+
+            old_section_nr = test[1]
 
             if len(test[1]) < 3:
                 logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: section number missing or wrong, skipping...")
