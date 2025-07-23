@@ -72,7 +72,7 @@ class SCAS_Parser(object):
         PE(None, r"(?P<end_of_content>)^#{5,8} Annex", False), # parsing after the annex can lead to weird things
         PE(None, r"(?P<multiline_end>)^##", False),
         PE(None, rpfx + r"Requirement Name[:]+ (?P<req_name>.+)", False),
-        PE(None, rpfx + r"Requirement Reference[:]+(?P<req_ref>.+)", True),
+        PE(None, rpfx + r"Requirement Reference[s]?[:]+(?P<req_ref>.+)", True),
         PE(None, rpfx + r"Requirement Description[:]+(?P<req_desc>.*)", True),
         PE(None, rpfx + r"Threat Reference[s]?[:]+(?P<threat_refs>.*)", True),
         PE(None, rpfx + r"(?:(?P<header>(?:\*+)?Test Name(?:[*:]+)?\s*(?:\n*\s*)?))?(?P<test_name>(?(header)[^\r\n]+|TC_\S+))", False),
