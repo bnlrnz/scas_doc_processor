@@ -204,14 +204,17 @@ class SCAS_Parser(object):
                     av.append(_type())
                 
                 # there is this edge case where one section contains multiple test cases, each starting with different test_name
-                if isinstance(av[-1], Testcase) and attr != "header" and attr == "test_name":
+                if isinstance(av[-1], Testcase) and attr != "header" and (attr == "test_name" or attr == "pre_conditions"):
                     at = getattr(av[-1], attr)
                     # there is already something in the object... do not override, create new one
                     if at != "":
                         logging.warning(f"{self.doc.doc_file}: Attribute '{attr}' already set to '{at}'. Creating new Testcase for '{attr}' = '{val}'")
-                        _type = getattr(o, "_type_" + a)
-                        av.append(_type())
-                        
+                        _type = getattr(o, "_type_" + a) # could be hardcoded to Testcase
+                        newTest = Testcase()
+                        newTest.test_name = av[-1].test_name
+                        newTest.purpose = av[-1].purpose
+                        av.append(newTest)
+
                 return self.append_item(av[-1], attr, val)
     
 def check_double_whitespace(text: str, file: str):
