@@ -75,12 +75,12 @@ class SCAS_Parser(object):
         PE(None, rpfx + r"Requirement Reference[s]?[:]+(?P<req_ref>.+)", True),
         PE(None, rpfx + r"Requirement Description[:]+(?P<req_desc>.*)", True),
         PE(None, rpfx + r"Threat Reference[s]?[:]+(?P<threat_refs>.*)", True),
-        PE(None, rpfx + r"(?:(?P<header>(?:\*+)?Test Name(?:[*:]+)?\s*(?:\n*\s*)?))?(?P<test_name>(?(header)[^\r\n]+|TC_\S+))", False),
+        PE(None, rpfx + r"(?:(?P<header>(?:\*+)?Test Name(?:\s\/\sID)?(?:[*:]+)?\s*(?:\n*\s*)?))?(?P<test_name>(?(header)[^\r\n]+|TC_\S+))", False),
         PE(None, rpfx + r"Purpose[:]?+(?P<purpose>.*)", True),
         PE(None, rpfx + r"Pre-Condition[s]?[:]?+(?P<pre_conditions>.*)", True),
         PE(None, rpfx + r"Execution( Step)?[s]?[:]?+(?P<exec_steps>.*)", True),
         PE(None, rpfx + r"Expected Results[:]?+(?P<exp_results>.*)", True),
-        PE(None, rpfx + r"Expected format of evidence[:]?+(?P<evidence_form>.*)", True)
+        PE(None, rpfx + r"Expected (format of )?[E,e]vidence[:]?+(?P<evidence_form>.*)", True)
     ]
 
     def __init__(self):
