@@ -14,16 +14,20 @@ def convert(filename, path=None):
         filename = (pathlib.Path(path) / filename).resolve()
 
     logging.debug(f"Unzipping {filename}...")
+    zipfile_name = str(filename.name)
     with zipfile.ZipFile(filename, 'r') as zip_ref:
         for fname in zip_ref.namelist():
-            if re.match(r"^\d{5}", fname):
+            if re.match(r"^\d{5}", fname) or re.match(r"^\d{2}.\d{3}", fname):
                 filename = fname
                 zip_ref.extract(fname)
             else:
                 logging.warning(f"Invalid file [{fname}] found unzipping {filename}.")
-                return
+                #return
     logging.debug(f"Unzipping {filename}... Done!")
 
+    # cleanup filenames
+    filename_new = "".join(zipfile_name.split(".")[:-1])
+           
     if filename.endswith(".doc"):
         logging.debug(f"Converting {filename} to docx...")
         subprocess.call(['soffice', '--headless', '--convert-to', 'docx', filename])
@@ -32,7 +36,8 @@ def convert(filename, path=None):
         if os.path.exists(filename):
             os.remove(filename)
 
-    filename = zip_ref.namelist()[0].replace(".docx", "").replace(".doc", "")
+    os.rename(filename, filename_new + ".docx")
+    filename = filename_new
 
     docx_file = filename + ".docx"
     md_file = filename + ".md"

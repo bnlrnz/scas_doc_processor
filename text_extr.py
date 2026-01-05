@@ -16,7 +16,7 @@ from textwrap import fill
 
 SCRIPT_PATH = pathlib.Path(__file__).parent.resolve()
 
-logging.basicConfig(filename=f'{SCRIPT_PATH}/update.log', level=logging.WARNING, format='%(asctime)s [%(levelname)-5.5s] %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
+logging.basicConfig(filename=f'{SCRIPT_PATH}/update.log', level=logging.DEBUG, format='%(asctime)s [%(levelname)-5.5s] %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
 
 # Tool to extract Text based on a template from Markdown
 # pandoc document.docx -o document.md
@@ -345,6 +345,8 @@ class MarkdownTable(object):
     doc_nr_nf_name = {
         "33116" : "MME",
         "33117" : "General",
+        "33129-1" : "LI baseline",
+        "33129-2" : "LI embedded",
         "33216" : "eNB",
         "33226" : "IMS",
         "33250" : "PGW",
@@ -483,10 +485,12 @@ class DatabaseBuilder(MarkdownTable):
         cur.execute("CREATE TABLE IF NOT EXISTS test_to_doc(doc_id, test_id, UNIQUE(doc_id, test_id))")
 
         name = self.file_name.split('.md')[0]
-        nf_name = self.doc_nr_nf_name.get(name.split('-')[0], "")
-        doc_number = name.split('-')[0]
-        version = name.split('-')[1]
+        nf_name = self.doc_nr_nf_name.get("-".join(name.split('-')[:-1]), "")
+        doc_number = "-".join(name.split('-')[:-1])
+        version = name.split('-')[-1]
         release = ord(version[0]) - 87
+        if release < 0:
+            release = 0
         mid_v = version[1]
         min_v = version[2]
 
