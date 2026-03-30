@@ -36,7 +36,9 @@ def convert(filename, path=None):
         if os.path.exists(filename):
             os.remove(filename)
 
-    os.rename(filename, filename_new + ".docx")
+    if filename.endswith(".docx"):
+        os.rename(filename, filename_new + ".docx")
+    
     filename = filename_new
 
     docx_file = filename + ".docx"
