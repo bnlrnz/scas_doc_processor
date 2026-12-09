@@ -27,8 +27,7 @@ def convert(filename, path=None):
 
     # cleanup filenames
     filename_new = "".join(zipfile_name.split(".")[:-1])
-           
-    if filename.endswith(".doc"):
+    if isinstance(filename, str) and filename.endswith(".doc"):
         logging.debug(f"Converting {filename} to docx...")
         subprocess.call(['soffice', '--headless', '--convert-to', 'docx', filename])
         logging.debug(f"Converting {filename} to docx... Done!")
@@ -36,7 +35,7 @@ def convert(filename, path=None):
         if os.path.exists(filename):
             os.remove(filename)
 
-    if filename.endswith(".docx"):
+    if isinstance(filename, str) and filename.endswith(".docx"):
         os.rename(filename, filename_new + ".docx")
     
     filename = filename_new
@@ -74,7 +73,7 @@ def main(argv=sys.argv):
         file_list = os.listdir(argv[2])
         file_list.sort()
         for filename in file_list:
-            if filename.endswith(".zip"):
+            if isinstance(filename, str) and filename.endswith(".zip"):
                 convert(filename,argv[2])
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ from textwrap import fill
 
 SCRIPT_PATH = pathlib.Path(__file__).parent.resolve()
 
-logging.basicConfig(filename=f'{SCRIPT_PATH}/update.log', level=logging.DEBUG, format='%(asctime)s [%(levelname)-5.5s] %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
+logging.basicConfig(filename=os.environ.get("SCAS_PROCESSOR_LOG", f'{SCRIPT_PATH}/update.log'), level=logging.DEBUG, format='%(asctime)s [%(levelname)-5.5s] %(message)s', datefmt="%Y-%m-%d %H:%M:%S")
 
 # Tool to extract Text based on a template from Markdown
 # pandoc document.docx -o document.md
