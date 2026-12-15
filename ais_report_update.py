@@ -24,13 +24,17 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).parent.resolve()))
 import nesas_report  # noqa: E402
 
+# BSI SharedDocs serves an HTML landing page for the bare URL; only
+# ?__blob=publicationFile triggers the direct file download. The v=
+# version parameter is optional and omitted so newer publications win.
 AIS_URL = (
     "https://www.bsi.bund.de/SharedDocs/Downloads/DE/BSI/Zertifizierung/"
     "NESAS-CCS-GI/Anwendungshinweise_Interpretationen/2-AIS_N2.pdf"
+    "?__blob=publicationFile"
 )
 VERZ_URL = (
     "https://www.bsi.bund.de/SharedDocs/Downloads/DE/BSI/Zertifizierung/"
-    "Verzeichnisse_Nachschlagewerk.pdf"
+    "Verzeichnisse_Nachschlagewerk.pdf?__blob=publicationFile"
 )
 
 
@@ -38,14 +42,28 @@ def _sha256(path):
     return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
 
 
+def _fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (ais_report_update)"})
+    with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 (fixed BSI urls / file:// in tests)
+        return resp.read()
+
+
+def _blob_variant(url):
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}__blob=publicationFile"
+
+
 def download_pdf(url, dest):
     """Download url to dest (atomically). Returns (changed, sha256)."""
     dest = pathlib.Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".tmp")
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (ais_report_update)"})
-    with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 (fixed BSI urls / file:// in tests)
-        data = resp.read()
+    data = _fetch(url)
+    if not data.startswith(b"%PDF-") and "__blob" not in url:
+        # BSI SharedDocs answers the bare URL with an HTML landing page.
+        retry = _blob_variant(url)
+        print(f"download from {url} is not a PDF; retrying with blob URL {retry}")
+        url, data = retry, _fetch(retry)
     if not data.startswith(b"%PDF-") or len(data) < 10_000:
         raise RuntimeError(f"download from {url} does not look like a PDF ({len(data)} bytes)")
     tmp.write_bytes(data)
