@@ -36,6 +36,7 @@
                 zip2pyteststub.py \
                 ais_extractor.py \
                 nesas_report.py \
+                ais_report_update.py \
                 $out/share/scas-doc-processor/
 
               makeWrapper ${pkgs.python3}/bin/python3 $out/bin/zip2database \
@@ -55,6 +56,12 @@
         {
           default = pkg;
           inherit pkg;
+
+          # Runtime Python with pymupdf for ais_extractor.py /
+          # ais_report_update.py (deployed via the hub's aisReport job:
+          # ${pythonEnv}/bin/python3). The default package's plain
+          # python3 only covers zip2database.py.
+          pythonEnv = pkgs.python314.withPackages (ps: [ ps.pymupdf ]);
         }
       );
 

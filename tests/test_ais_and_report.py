@@ -315,6 +315,68 @@ def test_parse_verzeichnisse_csv_and_json(tmp_path):
     assert report.load_verzeichnisse(json_path) == {"TS 33.117": "20.1.0"}
 
 
+def _pad_pdf(path, pages=60):
+    doc = pymupdf.open(path)
+    for i in range(pages):
+        page = doc.new_page()
+        page.insert_text((72, 72), f"filler page {i} " + ("lorem ipsum dolor sit amet " * 20), fontsize=11)
+    doc.saveIncr()
+    doc.close()
+    assert path.stat().st_size > 10_000
+
+
+def _make_verz_pdf(path, version="19.1.0"):
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 100), "3.1.2.5.5 VB-Produkte.PD Technische Spezifikationen, SCAS-Tests", fontsize=11)
+    page.insert_text((72, 140), f"TS 33.999 Fictional SCAS {version} https://www.3gpp.org/ftp/Specs/archive/33_series/33.999", fontsize=9)
+    doc.save(path)
+    _pad_pdf(path)
+    return path
+
+
+def test_ais_report_update_download_and_snapshot(tmp_path):
+    import ais_report_update as wrap
+
+    src = tmp_path / "src_ais.pdf"
+    ais_pdf_fixture = make_ais_pdf(src)
+    _pad_pdf(ais_pdf_fixture)
+    dest = tmp_path / "ais" / "AIS_N2.pdf"
+
+    changed, sha = wrap.download_pdf(src.as_uri(), dest)
+    assert changed and dest.exists()
+    changed2, sha2 = wrap.download_pdf(src.as_uri(), dest)
+    assert not changed2 and sha2 == sha
+
+    # snapshot semantics: without refresh an existing file is kept even
+    # if the source changed; with refresh it is replaced.
+    other = _make_verz_pdf(tmp_path / "other.pdf", version="19.0.0")
+    wrap.ensure_pdf(other.as_uri(), dest, refresh=False, label="test")
+    assert wrap._sha256(dest) == sha
+    wrap.ensure_pdf(other.as_uri(), dest, refresh=True, label="test")
+    assert wrap._sha256(dest) != sha
+
+
+def test_ais_report_update_no_download_end_to_end(db, tmp_path):
+    import ais_report_update as wrap
+
+    ais_dir = tmp_path / "ais"
+    ais_dir.mkdir()
+    make_ais_pdf(ais_dir / "AIS_N2.pdf")
+    _make_verz_pdf(ais_dir / "Verzeichnisse.pdf")
+    out_dir = tmp_path / "reports"
+    rc = wrap.main([
+        "--db", str(db), "--ais-dir", str(ais_dir), "--out-dir", str(out_dir),
+        "--no-download",
+    ])
+    assert rc == 0
+    data = json.loads((out_dir / "latest.json").read_text())
+    assert data["inputs"]["ais_version"] == "9.9"
+    assert {r["refinement_id"] for r in data["refinements"]} == {
+        "R_33.999_4.2.9.1", "R_33.999_4.2.9.2"}
+    assert (out_dir / "latest.md").exists()
+
+
 def test_oneshot_docx_diff(tmp_path):
     import ais_extractor  # noqa: F401  (no-op, keeps import errors early)
 

@@ -115,3 +115,10 @@ tests not found in the old approved edition, …).
 
 Requires `pymupdf` (provided by the nix dev shell). Tests:
 `python -m pytest tests/`.
+
+`ais_report_update.py` wraps the whole flow for the hub's manual
+`ais_report` command job: it downloads AIS N2 (always) and the
+Verzeichnisse PDF (only when missing, or with
+`--refresh-verzeichnisse` to start a new review cycle — the snapshot
+file defines the "old approved" baseline), then ingests/reports into
+`latest.md` + `latest.json`.
