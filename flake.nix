@@ -34,6 +34,8 @@
                 zip2database.py \
                 zip2tables.py \
                 zip2pyteststub.py \
+                ais_extractor.py \
+                nesas_report.py \
                 $out/share/scas-doc-processor/
 
               makeWrapper ${pkgs.python3}/bin/python3 $out/bin/zip2database \
@@ -62,6 +64,7 @@
           python = pkgs.python314.withPackages (ps: [
             ps.ipdb
             ps.pytest
+            ps.pymupdf
           ]);
         in
         {

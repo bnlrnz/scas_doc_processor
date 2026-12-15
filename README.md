@@ -59,3 +59,59 @@ test_to_doc(doc_id, test_id)
 ```
 
 `scas.db` is generated data and is not tracked in this repository.
+
+## AIS N2 refinements and baseline-update reports
+
+`ais_extractor.py` ingests the public AIS N2 PDF (BSI NESAS refinements,
+section 2.3) into additional tables in the same `scas.db`:
+
+```text
+ais_doc(ais_version, ais_date, source_file, sha256)
+ais_refinement(... refinement_id, doc_number, section_nr, occurrence,
+               section_title, valid_as_of, test_name)
+ais_refinement_field(... field, baseline_text, refined_text, plain_text)
+ais_refinement_span(... field, kind[strike|underline], text,
+                    baseline_start, baseline_end, seq_no, token_start)
+ais_refinement_link(... doc_id, test_id, match_method, match_ratio)
+```
+
+Per AIS N2 section 2.2.1, struck-through text is replaced by underlined
+text. The extractor detects both from the thin ruling lines in the PDF
+(PyMuPDF; strike ≈ line at 50% of character height, underline ≈ 90%),
+and derives per field a *baseline* text (underlined removed) and a
+*refined* text (struck removed). Each refinement is linked to its
+baseline test at the "Valid as of SCAS version" edition (falling back to
+the earliest/latest ingested edition when that edition is not in the DB,
+e.g. pre-Rel17); `match_ratio` is the baseline-vs-DB text similarity and
+doubles as an extraction quality check.
+
+```bash
+./ais_extractor.py AIS_N2.pdf --db scas.db        # ingest + link report
+./ais_extractor.py AIS_N2.pdf --db scas.db --json ais.json
+```
+
+`nesas_report.py` generates the (English, Markdown) report used when the
+approved versions in the BSI *Verzeichnisse* (chapter 3.1.2.5.5) are
+about to move: old approved version → latest edition in `scas.db`
+(the new Verzeichnisse is typically only released afterwards).
+
+```bash
+./nesas_report.py --db scas.db \
+  --verz-old Verzeichnisse.pdf \        # pdf/csv/json accepted
+  [--verz-new ...] [--new-source verzeichnisse] \
+  [--ais-pdf AIS_N2.pdf] \              # ingest first if given
+  [--extra-old-dir dir --extra-new-dir dir] \   # one-shot text diffs for
+                                                # non-SCAS specs (23.501, ...)
+  --out report.md
+```
+
+The report contains: (1) a per-spec version-change summary, (2) full
+SCAS test-case diffs per updated document, (3) AIS refinement impact
+(baseline changed? does the change cover the refinement:
+`covered_identical` / `covered_different` / `still_open`), and
+(4) optional one-shot full-text diffs for specifications that are not
+ingested into `scas.db`, plus warnings (low extraction match ratios,
+tests not found in the old approved edition, …).
+
+Requires `pymupdf` (provided by the nix dev shell). Tests:
+`python -m pytest tests/`.
