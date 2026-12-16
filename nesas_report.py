@@ -610,6 +610,39 @@ def md_escape(text):
     return (text or "").replace("|", "\\|").replace("\n", " ")
 
 
+VERDICT_LABELS = {"still_open": "KEEP_AS_IS", "keep_as_is": "KEEP_AS_IS"}
+VERDICT_CLASSES = {
+    "still_open": "ok",
+    "keep_as_is": "ok",
+    "covered_identical": "warn",
+    "covered_different": "warn",
+}
+
+
+def pill(text, cls=""):
+    """Inline HTML pill matching the hub's styling (raw HTML in Markdown)."""
+    suffix = f" {cls}" if cls else ""
+    return f'<span class="pill{suffix}">{md_escape(str(text))}</span>'
+
+
+def verdict_pill(verdict):
+    key = str(verdict or "").lower()
+    return pill(VERDICT_LABELS.get(key, verdict), VERDICT_CLASSES.get(key, ""))
+
+
+def baseline_pill(changed):
+    return pill("yes", "warn") if changed else pill("no", "ok")
+
+
+def status_pill(status):
+    """Highlight only a genuinely unchanged/changed spec summary status."""
+    if status == "unchanged":
+        return pill(status, "ok")
+    if status in ("changed", "updated"):
+        return pill(status, "warn")
+    return status
+
+
 def build_report_full(db_path, verz_old_path, verz_new_path=None, ais_version=None,
                       ais_pdf=None, new_source="latest", extra_old_dir=None,
                       extra_new_dir=None, generated_at=None):
@@ -749,7 +782,7 @@ def _build_report(con, verz_old_path, verz_new_path, ais_version, new_source,
         else:
             status = "updated"
         e["status"] = status
-        lines.append(f"| {md_escape(key)} | {e['old_ver'] or '-'} | {e['new_ver'] or '-'} | {status} "
+        lines.append(f"| {md_escape(key)} | {e['old_ver'] or '-'} | {e['new_ver'] or '-'} | {status_pill(status)} "
                      f"| {s.get('changed', 0)} | {s.get('added', 0)} | {s.get('removed', 0)} | {s.get('unchanged', 0)} |")
     lines.append("")
 
@@ -801,18 +834,18 @@ def _build_report(con, verz_old_path, verz_new_path, ais_version, new_source,
         lines.append("|---|---|---|---|---|---|---|")
         for ref, entry, res in analyses:
             affected = sum(1 for r in res["span_results"] if r["verdict"] not in ("unaffected",))
-            changed = "yes" if res["baseline_changed"] else "no"
+            changed = baseline_pill(res["baseline_changed"])
             if res["old_test"] is None or res["new_test"] is None:
-                verdict = "test_missing"
+                verdict = verdict_pill("test_missing")
             else:
-                verdict = res["verdict"]
+                verdict = verdict_pill(res["verdict"])
             lines.append(f"| {md_escape(ref['refinement_id'])} | {md_escape(ref['test_name'])} | {ref['valid_as_of'] or '-'} "
                          f"| {entry['old_ver']} → {entry['new_ver']} | {changed} | {verdict} | {affected}/{len(ref['spans'])} |")
         lines.append("")
         lines.append("Verdicts: `covered_identical` = new baseline adopted the underlined replacement "
                      "(refinement can be dropped); `covered_different` = new baseline changed the refined "
-                     "region but differently (refinement needs rework); `still_open` = refinement still "
-                     "needed; `unaffected` = no-op clarification.")
+                     "region but differently (refinement needs rework); `KEEP_AS_IS` = refinement still "
+                     "needed (keep it as is); `unaffected` = no-op clarification.")
         lines.append("")
         for ref, entry, res in analyses:
             interesting = [r for r in res["span_results"] if r["verdict"] != "unaffected"]
@@ -823,11 +856,11 @@ def _build_report(con, verz_old_path, verz_new_path, ais_version, new_source,
             lines.append("")
             lines.append(f"- Baseline: {entry['old_doc']} → {entry['new_doc']}; changed fields: "
                          f"{', '.join(FIELD_LABELS.get(f, f) for f in res['changed_fields']) or 'none'}")
-            lines.append(f"- Verdict: **{res['verdict']}**")
+            lines.append(f"- Verdict: {verdict_pill(res['verdict'])}")
             for r in res["span_results"]:
                 sp = r["span"]
                 lines.append(f"- [{sp['kind']}] ({FIELD_LABELS.get(sp['field'], sp['field'])}) "
-                             f"“{md_escape(sp['text'][:160])}” → **{r['verdict']}**")
+                             f"“{md_escape(sp['text'][:160])}” → {verdict_pill(r['verdict'])}")
             lines.append("")
 
     # 4 non-SCAS
@@ -906,6 +939,8 @@ def _build_report(con, verz_old_path, verz_new_path, ais_version, new_source,
             "db_doc_number": ais.db_doc_number(doc_number) if doc_number else None,
             "old_ver": e["old_ver"],
             "new_ver": e["new_ver"],
+            "old_doc": e.get("old_doc"),
+            "new_doc": e.get("new_doc"),
             "status": e.get("status", ""),
             "changed": int(s.get("changed", 0)),
             "added": int(s.get("added", 0)),

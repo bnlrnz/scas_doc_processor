@@ -190,8 +190,10 @@ def test_report_verdicts(db, tmp_path):
     verz.write_text("spec,version\nTS 33.999,19.1.0\nTS 23.501,20.2.0\n")
     md = report.build_report(db, verz, generated_at="test")
     assert "R_33.999_4.2.9.1" in md and "covered_identical" in md
-    assert "R_33.999_4.2.9.2" in md and "still_open" in md
+    assert "R_33.999_4.2.9.2" in md and "KEEP_AS_IS" in md
+    assert "still_open" not in md
     assert "TS 33.999 | 19.1.0 | 19.2.0" in md
+    assert '<span class="pill warn">updated</span>' in md
     assert "1 changed" in md
     # non-SCAS version-only row present, no crash
     assert "TS 23.501" in md
@@ -217,7 +219,8 @@ def test_build_report_full_json_shape(db, tmp_path):
     assert specs["NFV-SEC 028"]["status"] == "no DB ingestion (version only)"
     for spec in data["specs"]:
         assert set(spec) == {"key", "doc_number", "db_doc_number", "old_ver", "new_ver",
-                             "status", "changed", "added", "removed", "unchanged"}
+                             "old_doc", "new_doc", "status", "changed", "added", "removed",
+                             "unchanged"}
 
     assert len(data["refinements"]) == 2
     first = data["refinements"][0]
