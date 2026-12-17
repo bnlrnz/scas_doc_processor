@@ -11,6 +11,9 @@ Designed to be the single argv of a hub command job (manual trigger):
   cycle closed and a new Verzeichnisse was published).
 * Then nesas_report is run against --db with --ais-pdf (which ingests
   AIS N2 into the DB) and writes latest.md/latest.json under --out-dir.
+  Specs without DB ingestion are checked against the 3GPP archive (TS/TR)
+  or ETSI deliver (NFV-SEC) for their latest published version (disable
+  with --no-check-latest).
 """
 
 import argparse
@@ -102,6 +105,8 @@ def main(argv=None):
                     help="re-download Verzeichnisse (start a new review cycle)")
     ap.add_argument("--download", action=argparse.BooleanOptionalAction, default=True,
                     help="download PDFs first (default; --no-download uses existing files only)")
+    ap.add_argument("--check-latest", action=argparse.BooleanOptionalAction, default=True,
+                    help="check the 3GPP archive / ETSI deliver for the latest published version of specs not ingested into scas.db (default: on)")
     args = ap.parse_args(argv)
 
     ais_dir = pathlib.Path(args.ais_dir)
@@ -119,7 +124,9 @@ def main(argv=None):
     out_dir = pathlib.Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     md, data = nesas_report.build_report_full(
-        args.db, str(verz_pdf), ais_pdf=str(ais_pdf))
+        args.db, str(verz_pdf), ais_pdf=str(ais_pdf),
+        latest_version_lookup=(nesas_report.fetch_latest_published_version
+                               if args.check_latest else None))
     # build_report_full signature returns (markdown, data); ais_pdf kwarg handled there
     md_path = out_dir / "latest.md"
     json_path = out_dir / "latest.json"

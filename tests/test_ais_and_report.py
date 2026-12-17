@@ -188,7 +188,7 @@ def test_ensure_schema_migrates_field_ratios():
 def test_report_verdicts(db, tmp_path):
     verz = tmp_path / "verz.csv"
     verz.write_text("spec,version\nTS 33.999,19.1.0\nTS 23.501,20.2.0\n")
-    md = report.build_report(db, verz, generated_at="test")
+    md = report.build_report(db, verz, generated_at="test", latest_version_lookup=None)
     assert "R_33.999_4.2.9.1" in md and "covered_identical" in md
     assert "R_33.999_4.2.9.2" in md and "KEEP_AS_IS" in md
     assert "still_open" not in md
@@ -202,8 +202,8 @@ def test_report_verdicts(db, tmp_path):
 def test_build_report_full_json_shape(db, tmp_path):
     verz = tmp_path / "verz.csv"
     verz.write_text("spec,version\nTS 33.999,19.1.0\nTS 23.501,20.2.0\nNFV-SEC 028,5.1.1\n")
-    md, data = report.build_report_full(db, verz, generated_at="test")
-    assert md == report.build_report(db, verz, generated_at="test")
+    md, data = report.build_report_full(db, verz, generated_at="test", latest_version_lookup=None)
+    assert md == report.build_report(db, verz, generated_at="test", latest_version_lookup=None)
     assert set(data) == {"generated_at", "inputs", "specs", "refinements", "non_scas", "warnings"}
     assert data["generated_at"] == "test"
     assert data["inputs"] == {
@@ -300,7 +300,7 @@ def test_change_history_rendered_in_report(db, tmp_path):
     make_docx_with_change_history(new_dir / "ts-23501-new.docx", ["beta"], CHANGE_HISTORY_ROWS)
     md, data = report.build_report_full(
         db, verz_old, verz_new, extra_old_dir=old_dir, extra_new_dir=new_dir,
-        generated_at="test")
+        generated_at="test", latest_version_lookup=None)
     assert "| Version | Date | Subject |" in md
     assert "| 19.1.0 |" in md and "| 20.0.0 |" in md
     assert "Baseline subject" not in md

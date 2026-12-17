@@ -14,9 +14,11 @@ Purpose: when the approved 3GPP SCAS versions in the BSI "Verzeichnisse"
      test-case diff (added/removed/changed, per changed field).
 
 Non-SCAS specifications (TS 23.501, TS 33.501, TR 33.926, NFV-SEC) are
-not parsed into scas.db.  For those, optional one-shot full-text diffs
-can be produced from local PDF/DOCX/ZIP files (--extra-old-dir /
---extra-new-dir); otherwise they appear as version-only rows.
+not parsed into scas.db.  Their new version is looked up in the public
+3GPP archive (unless --no-check-latest or --new-source verzeichnisse is
+used), and optional one-shot full-text diffs can be produced from local
+PDF/DOCX/ZIP files (--extra-old-dir / --extra-new-dir); otherwise they
+appear as version-only rows.
 
 Inputs are read from the existing scas.db (doc/test/test_to_doc plus the
 ais_* tables written by ais_extractor.py) -- nothing is modified unless
@@ -26,12 +28,16 @@ ais_* tables written by ais_extractor.py) -- nothing is modified unless
 import argparse
 import csv
 import difflib
+import ftplib
 import io
 import json
 import pathlib
 import re
 import sqlite3
 import sys
+import time
+import urllib.error
+import urllib.request
 import zipfile
 from collections import Counter, OrderedDict
 from datetime import datetime, timezone
@@ -420,6 +426,193 @@ def spec_doc_number(spec_key):
 
 
 # --------------------------------------------------------------------------
+# latest published version lookup (3GPP archive / ETSI deliver)
+# --------------------------------------------------------------------------
+
+ARCHIVE_HOST = "ftp.3gpp.org"
+ARCHIVE_BASE_PATH = "/Specs/archive"
+ARCHIVE_TIMEOUT = 30
+ARCHIVE_RETRIES = 3
+ARCHIVE_RETRY_DELAY = 1.0
+
+ETSI_DELIVER_BASE = "https://www.etsi.org/deliver/etsi_gs/NFV-SEC/{range}/{number}/"
+_ETSI_VERSION_DIR = re.compile(r"^(\d{2})\.(\d{2})\.(\d{2})(?:_\d+)?$")
+
+
+def nfv_sec_number(spec):
+    """'NFV-SEC 028' -> '028', or None when not an NFV-SEC spec."""
+    match = re.search(r"\bNFV-SEC\s+(\d{3})\b", str(spec or ""), re.I)
+    return match.group(1) if match else None
+
+
+def parse_etsi_version_dir(name):
+    """ETSI deliver directory name -> (major, minor, patch), e.g. 05.01.01_60."""
+    match = _ETSI_VERSION_DIR.match(pathlib.PurePosixPath(str(name)).name.rstrip("/"))
+    if not match:
+        return None
+    return tuple(int(part) for part in match.groups())
+
+
+def latest_etsi_version_from_listing(html_text):
+    """Highest version among ETSI deliver directory links, or None."""
+    best = None
+    for href in re.findall(r'href="([^"]+)"', html_text or "", re.I):
+        version = parse_etsi_version_dir(href.rstrip("/").rsplit("/", 1)[-1])
+        if version is None:
+            continue
+        if best is None or version > best:
+            best = version
+    if best is None:
+        return None
+    return ".".join(str(part) for part in best)
+
+
+def _fetch_text(url, timeout):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (ais_report_update)"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed archive URLs)
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def fetch_latest_etsi_version(spec, *, timeout=ARCHIVE_TIMEOUT, retries=ARCHIVE_RETRIES,
+                              delay=ARCHIVE_RETRY_DELAY):
+    """Latest published version of an NFV-SEC spec from the ETSI deliver server.
+
+    Returns e.g. '5.1.1' for NFV-SEC 028, or None when the spec has no
+    deliver directory (or is not an NFV-SEC document number); raises
+    RuntimeError on network/permanent errors.
+    """
+    number = nfv_sec_number(spec)
+    if number is None:
+        return None
+    n = int(number)
+    if n < 100:
+        low, high = 1, 99
+    else:
+        low = (n // 100) * 100
+        high = low + 99
+    url = ETSI_DELIVER_BASE.format(range=f"{low:03d}_{high:03d}", number=number)
+    attempts = max(1, retries)
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return latest_etsi_version_from_listing(_fetch_text(url, timeout))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            last_error = exc
+        except (OSError, urllib.error.URLError) as exc:
+            last_error = exc
+        if attempt == attempts:
+            break
+        if delay > 0:
+            time.sleep(delay * attempt)
+    raise RuntimeError(f"ETSI deliver lookup failed for {spec}: {last_error}") from last_error
+
+
+def parse_archive_version(filename):
+    """Archive filename -> (release, major, minor), e.g. 33501-k30.zip -> (20, 3, 0).
+
+    The 3GPP archive encodes the release as a letter and the two version
+    digits after it (k = Rel-20, 30 = 3.0).  Malformed/legacy names return
+    None; three-digit numeric legacy names are read digit-wise.
+    """
+    name = pathlib.PurePosixPath(str(filename)).name
+    stem = name[:-4] if name.lower().endswith(".zip") else name
+    _document, sep, token = stem.rpartition("-")
+    if not sep or not token:
+        return None
+    token = token.lower()
+    if re.fullmatch(r"[a-z]\d{2}", token):
+        release = ord(token[0]) - 87
+        if release < 0:
+            return None
+        return (release, int(token[1]), int(token[2]))
+    if re.fullmatch(r"\d{3}", token):
+        return (int(token[0]), int(token[1]), int(token[2]))
+    return None
+
+
+def latest_version_from_filenames(filenames):
+    """Highest release.major.minor among archive .zip names, or None."""
+    best = None
+    for filename in filenames:
+        name = pathlib.PurePosixPath(str(filename)).name
+        if not name.lower().endswith(".zip"):
+            continue
+        version = parse_archive_version(name)
+        if version is None:
+            continue
+        if best is None or version > best:
+            best = version
+    if best is None:
+        return None
+    return ".".join(str(part) for part in best)
+
+
+def _connect_archive_ftp(host, timeout):
+    ftp = ftplib.FTP()
+    ftp.connect(host, timeout=timeout)
+    ftp.login()
+    return ftp
+
+
+def _close_archive_ftp(ftp):
+    if ftp is None:
+        return
+    try:
+        ftp.quit()
+    except Exception:  # noqa: BLE001 - best-effort close
+        try:
+            ftp.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def fetch_latest_published_version(doc_number, *, host=ARCHIVE_HOST,
+                                   timeout=ARCHIVE_TIMEOUT, retries=ARCHIVE_RETRIES,
+                                   delay=ARCHIVE_RETRY_DELAY):
+    """Latest published version of doc_number (e.g. '33.501') in 3GPP's archive.
+
+    Returns None when the document has no archive directory (or is not a
+    3GPP document number); raises RuntimeError on network/permanent errors.
+    """
+    if not doc_number:
+        return None
+    if nfv_sec_number(doc_number) is not None:
+        return fetch_latest_etsi_version(doc_number, timeout=timeout,
+                                         retries=retries, delay=delay)
+    series, sep, rest = str(doc_number).partition(".")
+    if not sep or not series.isdigit() or not rest:
+        return None
+    path = f"{ARCHIVE_BASE_PATH}/{series}_series/{series}.{rest}"
+    attempts = max(1, retries)
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        ftp = None
+        try:
+            ftp = _connect_archive_ftp(host, timeout)
+            ftp.cwd(path)
+            names = [pathlib.PurePosixPath(str(n)).name for n in ftp.nlst()]
+            return latest_version_from_filenames(names)
+        except ftplib.all_errors as exc:
+            last_error = exc
+            if isinstance(exc, ftplib.error_perm):
+                message = str(exc)
+                if message.startswith("550") or "not find" in message.lower() or "no such" in message.lower():
+                    return None
+                raise RuntimeError(f"3GPP archive lookup failed for {doc_number}: {exc}") from exc
+            if attempt == attempts:
+                raise RuntimeError(f"3GPP archive lookup failed for {doc_number}: {exc}") from exc
+            if delay > 0:
+                time.sleep(delay * attempt)
+        finally:
+            _close_archive_ftp(ftp)
+    if last_error is not None:
+        raise RuntimeError(f"3GPP archive lookup failed for {doc_number}: {last_error}") from last_error
+    return None
+
+
+# --------------------------------------------------------------------------
 # one-shot full-text diff for non-SCAS specs
 # --------------------------------------------------------------------------
 
@@ -645,8 +838,14 @@ def status_pill(status):
 
 def build_report_full(db_path, verz_old_path, verz_new_path=None, ais_version=None,
                       ais_pdf=None, new_source="latest", extra_old_dir=None,
-                      extra_new_dir=None, generated_at=None):
-    """Return (markdown, data) -- data is the JSON sidecar dict (see --json)."""
+                      extra_new_dir=None, generated_at=None,
+                      latest_version_lookup=fetch_latest_published_version):
+    """Return (markdown, data) -- data is the JSON sidecar dict (see --json).
+
+    latest_version_lookup maps a spec (3GPP document number like '33.501', or
+    'NFV-SEC 028') to its latest published version (e.g. '20.3.0') for specs
+    not ingested into scas.db; pass None to skip the lookup.
+    """
     warnings = []
     if ais_pdf:
         version, _date, _sha, _refs, _links = ais.ingest_ais_pdf(db_path, ais_pdf)
@@ -654,23 +853,27 @@ def build_report_full(db_path, verz_old_path, verz_new_path=None, ais_version=No
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         return _build_report(con, verz_old_path, verz_new_path, ais_version,
-                             new_source, extra_old_dir, extra_new_dir, generated_at, warnings)
+                             new_source, extra_old_dir, extra_new_dir, generated_at, warnings,
+                             latest_version_lookup=latest_version_lookup)
     finally:
         con.close()
 
 
 def build_report(db_path, verz_old_path, verz_new_path=None, ais_version=None,
                  ais_pdf=None, new_source="latest", extra_old_dir=None,
-                 extra_new_dir=None, generated_at=None):
+                 extra_new_dir=None, generated_at=None,
+                 latest_version_lookup=fetch_latest_published_version):
     markdown, _data = build_report_full(
         db_path, verz_old_path, verz_new_path, ais_version=ais_version,
         ais_pdf=ais_pdf, new_source=new_source, extra_old_dir=extra_old_dir,
-        extra_new_dir=extra_new_dir, generated_at=generated_at)
+        extra_new_dir=extra_new_dir, generated_at=generated_at,
+        latest_version_lookup=latest_version_lookup)
     return markdown
 
 
 def _build_report(con, verz_old_path, verz_new_path, ais_version, new_source,
-                  extra_old_dir, extra_new_dir, generated_at, warnings):
+                  extra_old_dir, extra_new_dir, generated_at, warnings,
+                  latest_version_lookup=None):
     verz_old = load_verzeichnisse(verz_old_path) if verz_old_path else OrderedDict()
     verz_new = load_verzeichnisse(verz_new_path) if verz_new_path else OrderedDict()
     ais_ver, refs = load_refinements(con, ais_version)
@@ -682,23 +885,46 @@ def _build_report(con, verz_old_path, verz_new_path, ais_version, new_source,
     specs = OrderedDict()
     all_keys = list(OrderedDict.fromkeys(list(verz_old) + list(verz_new)))
     ref_doc_numbers = {r["doc_number"] for r in refs}
+    version_cache = {}
+
+    def published_version(spec):
+        """Latest published version for a non-DB spec, with one lookup per spec."""
+        if spec in version_cache:
+            return version_cache[spec]
+        version = None
+        if latest_version_lookup is not None and new_source != "verzeichnisse":
+            try:
+                version = latest_version_lookup(spec)
+            except Exception as exc:  # noqa: BLE001 - lookup failure is a report warning
+                warnings.append(f"{spec}: latest published version lookup failed: {exc}")
+            if version is None:
+                warnings.append(f"{spec}: latest published version not found in archive.")
+        version_cache[spec] = version
+        return version
+
     for key in all_keys:
         doc_number = spec_doc_number(key)
         old_ver = verz_old.get(key, "")
         new_ver = verz_new.get(key, "")
+        latest = ais.latest_doc_id(con, doc_number) if doc_number else None
+        in_db = bool(latest)
+        is_nfv_sec = nfv_sec_number(key) is not None
         if new_source == "verzeichnisse" and new_ver:
             chosen_new_ver = new_ver
+        elif in_db:
+            chosen_new_ver = ".".join(str(x) for x in ais.doc_id_to_version(latest))
         elif doc_number:
-            latest = ais.latest_doc_id(con, doc_number)
-            chosen_new_ver = ".".join(str(x) for x in ais.doc_id_to_version(latest)) if latest else new_ver
+            chosen_new_ver = published_version(doc_number) or new_ver
+        elif is_nfv_sec:
+            chosen_new_ver = published_version(key) or new_ver
         else:
             chosen_new_ver = new_ver
         entry = {
             "key": key, "doc_number": doc_number,
             "old_ver": old_ver, "new_ver_input": new_ver, "new_ver": chosen_new_ver,
-            "old_doc": ais.version_to_doc_id(doc_number, old_ver) if doc_number and old_ver else None,
-            "new_doc": ais.version_to_doc_id(doc_number, chosen_new_ver) if doc_number and chosen_new_ver else None,
-            "in_db": bool(doc_number and ais.latest_doc_id(con, doc_number)),
+            "old_doc": ais.version_to_doc_id(doc_number, old_ver) if in_db and doc_number and old_ver else None,
+            "new_doc": ais.version_to_doc_id(doc_number, chosen_new_ver) if in_db and doc_number and chosen_new_ver else None,
+            "in_db": in_db,
             "summary": None, "rows": [],
         }
         if entry["old_doc"] and entry["in_db"] and not ais.doc_exists(con, entry["old_doc"]):
@@ -718,8 +944,12 @@ def _build_report(con, verz_old_path, verz_new_path, ais_version, new_source,
         key = f"TS {dn}"
         if key not in specs:
             latest = ais.latest_doc_id(con, dn)
+            if latest:
+                new_ver = ".".join(str(x) for x in ais.doc_id_to_version(latest))
+            else:
+                new_ver = published_version(dn) or ""
             specs[key] = {"key": key, "doc_number": dn, "old_ver": "(not in Verzeichnisse-old)",
-                          "new_ver_input": "", "new_ver": ".".join(str(x) for x in ais.doc_id_to_version(latest)) if latest else "",
+                          "new_ver_input": "", "new_ver": new_ver,
                           "old_doc": None, "new_doc": latest, "in_db": bool(latest),
                           "summary": None, "rows": []}
             warnings.append(f"{key}: referenced by AIS refinements but missing from Verzeichnisse-old.")
@@ -761,8 +991,15 @@ def _build_report(con, verz_old_path, verz_new_path, ais_version, new_source,
     lines.append("")
     lines.append(f"- Generated: {generated_at}")
     lines.append(f"- Verzeichnisse (old): `{verz_old_path}`")
-    lines.append(f"- Verzeichnisse (new): `{verz_new_path}`" if verz_new_path else "- Verzeichnisse (new): not yet released — new versions taken from latest editions in scas.db")
-    lines.append(f"- New-version source: {'latest 3GPP edition in DB' if new_source == 'latest' else 'new Verzeichnisse'}")
+    lines.append(f"- Verzeichnisse (new): `{verz_new_path}`" if verz_new_path else "- Verzeichnisse (new): not yet released — new versions taken from latest editions in scas.db / 3GPP archive")
+    if new_source == "latest":
+        if latest_version_lookup is not None:
+            new_version_source = "latest 3GPP edition in DB (SCAS); latest published 3GPP archive/ETSI deliver edition (no DB ingestion)"
+        else:
+            new_version_source = "latest 3GPP edition in DB"
+    else:
+        new_version_source = "new Verzeichnisse"
+    lines.append(f"- New-version source: {new_version_source}")
     lines.append(f"- AIS N2: version {ais_ver}" if ais_ver else "- AIS N2: not ingested")
     lines.append("")
 
@@ -991,7 +1228,9 @@ def main(argv=None):
     ap.add_argument("--verz-old", required=True, help="old Verzeichnisse (pdf/csv/json)")
     ap.add_argument("--verz-new", help="new Verzeichnisse (pdf/csv/json); omit while not yet released")
     ap.add_argument("--new-source", choices=["latest", "verzeichnisse"], default="latest",
-                    help="latest = newest edition in DB (default), verzeichnisse = use --verz-new versions")
+                    help="latest = newest edition in DB / 3GPP archive (default), verzeichnisse = use --verz-new versions")
+    ap.add_argument("--check-latest", action=argparse.BooleanOptionalAction, default=True,
+                    help="check the 3GPP archive / ETSI deliver for the latest published version of specs not ingested into scas.db (default: on)")
     ap.add_argument("--ais-pdf", help="ingest this AIS N2 PDF first (ais_extractor)")
     ap.add_argument("--ais-version", help="use this ingested AIS version (default: latest ingested)")
     ap.add_argument("--extra-old-dir", help="directory with old non-SCAS spec files (pdf/docx/zip)")
@@ -1002,7 +1241,8 @@ def main(argv=None):
     report, data = build_report_full(
         args.db, args.verz_old, args.verz_new, ais_version=args.ais_version,
         ais_pdf=args.ais_pdf, new_source=args.new_source,
-        extra_old_dir=args.extra_old_dir, extra_new_dir=args.extra_new_dir)
+        extra_old_dir=args.extra_old_dir, extra_new_dir=args.extra_new_dir,
+        latest_version_lookup=fetch_latest_published_version if args.check_latest else None)
     pathlib.Path(args.out).write_text(report, encoding="utf-8")
     print(f"wrote {args.out} ({len(report)} chars)")
     if args.json_path:

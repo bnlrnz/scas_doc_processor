@@ -113,6 +113,17 @@ SCAS test-case diffs per updated document, (3) AIS refinement impact
 ingested into `scas.db`, plus warnings (low extraction match ratios,
 tests not found in the old approved edition, …).
 
+For specifications without DB ingestion, the "new" version is looked up
+without downloading content and placed in the "1. Summary: approved
+version changes" table: 3GPP TS/TR (for example TS 33.501 or TS 23.501)
+from the public archive
+(`ftp.3gpp.org/Specs/archive/<series>_series/<spec>/`, using the same
+archive filename scheme as `3gpp_spec_downloader`), and ETSI NFV-SEC
+documents (028-031) from the ETSI deliver directory listing
+(`www.etsi.org/deliver/etsi_gs/NFV-SEC/`). Lookup failures leave the new
+version empty and add a warning; pass `--no-check-latest` to skip the
+network check.
+
 Requires `pymupdf` (provided by the nix dev shell). Tests:
 `python -m pytest tests/`.
 
@@ -120,5 +131,6 @@ Requires `pymupdf` (provided by the nix dev shell). Tests:
 `ais_report` command job: it downloads AIS N2 (always) and the
 Verzeichnisse PDF (only when missing, or with
 `--refresh-verzeichnisse` to start a new review cycle — the snapshot
-file defines the "old approved" baseline), then ingests/reports into
-`latest.md` + `latest.json`.
+file defines the "old approved" baseline), checks the 3GPP archive / ETSI
+deliver for the latest published versions of non-DB specs (disable with
+`--no-check-latest`), then ingests/reports into `latest.md` + `latest.json`.
