@@ -9,39 +9,79 @@ import logging
 
 SCRIPT_PATH = pathlib.Path(__file__).parent.resolve()
 
+def _is_macos_junk(name):
+    """True for macOS resource forks / metadata members in a zip."""
+    p = pathlib.PurePosixPath(name)
+    return "__MACOSX" in p.parts or p.name.startswith("._")
+
+
+def _select_document(names, output_stem):
+    """Pick the 3GPP document from archive member names.
+
+    Normally the document is named like the archive (``33516-j00.docx`` in
+    ``33516-j00.zip``).  Draft uploads sometimes ship under a temporary name
+    (``s3i260772.docx`` in ``33129-1-020.zip``); in that case the single
+    .doc/.docx member is used and renamed to the archive stem by convert().
+    """
+    docs = [n for n in names
+            if pathlib.PurePosixPath(n).suffix.lower() in (".doc", ".docx")]
+    for n in docs:
+        if pathlib.PurePosixPath(n).stem.lower() == output_stem.lower():
+            return n
+    for n in docs:
+        base = pathlib.PurePosixPath(n).name
+        if re.match(r"^\d{5}", base) or re.match(r"^\d{2}.\d{3}", base):
+            return n
+    if len(docs) == 1:
+        return docs[0]
+    return None
+
+
 def convert(filename, path=None):
+    filename = pathlib.Path(filename)
     if path:
         filename = (pathlib.Path(path) / filename).resolve()
 
     logging.debug(f"Unzipping {filename}...")
     zipfile_name = str(filename.name)
+    output_stem = "".join(zipfile_name.split(".")[:-1])
+
     with zipfile.ZipFile(filename, 'r') as zip_ref:
-        for fname in zip_ref.namelist():
-            if re.match(r"^\d{5}", fname) or re.match(r"^\d{2}.\d{3}", fname):
-                filename = fname
-                zip_ref.extract(fname)
-            else:
+        names = [n for n in zip_ref.namelist()
+                 if not n.endswith('/') and not _is_macos_junk(n)]
+        chosen = _select_document(names, output_stem)
+        for fname in names:
+            if fname != chosen:
                 logging.warning(f"Invalid file [{fname}] found unzipping {filename}.")
-                #return
-    logging.debug(f"Unzipping {filename}... Done!")
+        if chosen is None:
+            logging.error(f"No .doc/.docx document found in {filename}.")
+            return
+        zip_ref.extract(chosen)
+    logging.debug(f"Unzipping {chosen}... Done!")
 
-    # cleanup filenames
-    filename_new = "".join(zipfile_name.split(".")[:-1])
-    if isinstance(filename, str) and filename.endswith(".doc"):
-        logging.debug(f"Converting {filename} to docx...")
-        subprocess.call(['soffice', '--headless', '--convert-to', 'docx', filename])
-        logging.debug(f"Converting {filename} to docx... Done!")
+    # The archive stem is the canonical document name.
+    suffix = pathlib.PurePosixPath(chosen).suffix.lower()
+    if chosen != output_stem + suffix:
+        logging.info(f"Renaming document {chosen} -> {output_stem}{suffix}")
 
-        if os.path.exists(filename):
-            os.remove(filename)
+    if suffix == ".doc":
+        logging.debug(f"Converting {chosen} to docx...")
+        subprocess.call(['soffice', '--headless', '--convert-to', 'docx', chosen])
+        logging.debug(f"Converting {chosen} to docx... Done!")
+        if os.path.exists(chosen):
+            os.remove(chosen)
+        produced = str(pathlib.PurePosixPath(chosen).with_suffix(".docx"))
+        if produced != output_stem + ".docx":
+            os.replace(produced, output_stem + ".docx")
+    elif suffix == ".docx":
+        if chosen != output_stem + ".docx":
+            os.replace(chosen, output_stem + ".docx")
+    else:
+        logging.error(f"Unsupported document suffix [{suffix}] in {filename}.")
+        return
 
-    if isinstance(filename, str) and filename.endswith(".docx"):
-        os.rename(filename, filename_new + ".docx")
-    
-    filename = filename_new
-
-    docx_file = filename + ".docx"
-    md_file = filename + ".md"
+    docx_file = output_stem + ".docx"
+    md_file = output_stem + ".md"
 
     logging.debug(f"Converting {docx_file} to markdown...")
     subprocess.call(['pandoc', docx_file, '--wrap=preserve', '-o', md_file])
