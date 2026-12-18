@@ -553,8 +553,18 @@ class DatabaseBuilder(MarkdownTable):
         mid_v = meta["mid_v"]
         min_v = meta["min_v"]
 
-        cur.execute("SELECT * FROM doc WHERE doc_id=?", (doc_id, ))
-        if cur.fetchone() is not None:
+        cur.execute("SELECT doc_number, nf_name, release, mid_v, min_v FROM doc WHERE doc_id=?", (doc_id, ))
+        row = cur.fetchone()
+        if row is not None:
+            current = (doc_number, nf_name, release, mid_v, min_v)
+            if tuple(row) != current:
+                # Refresh metadata when a mapping/version fix was added after
+                # the edition was first ingested; tests stay untouched.
+                logging.info(f"{nf_name}: {doc_id}: updating document metadata {tuple(row)} -> {current}")
+                cur.execute(
+                    "UPDATE doc SET doc_number=?, nf_name=?, release=?, mid_v=?, min_v=? WHERE doc_id=?",
+                    (doc_number, nf_name, release, mid_v, min_v, doc_id))
+                con.commit()
             logging.debug(f"Document {nf_name}: {doc_id} already in database, skipping...")
             con.close()
             return
