@@ -5,7 +5,8 @@ Converts downloaded 3GPP SCAS archives into the SQLite database read by
 
 Pipeline per ZIP:
 
-1. `zip2database.py` extracts the `.doc`/`.docx` file.
+1. `zip2database.py` extracts the `.doc`/`.docx` file (renaming it to the
+   archive stem if a draft ships under a temporary name, e.g. `s3i*.docx`).
 2. `.doc` is converted with LibreOffice, then the document is converted to
    Markdown with `pandoc`.
 3. `text_extr.py -sql` parses the Markdown and appends the document, tests and
@@ -59,6 +60,30 @@ test_to_doc(doc_id, test_id)
 ```
 
 `scas.db` is generated data and is not tracked in this repository.
+
+## ETSI NFV-SEC 028-031 ingestion
+
+`etsi_ingest.py` ingests the ETSI SCAS documents for the MANO network
+product classes (GS NFV-SEC 028 generic NFV-MANO, 029 VIM, 030 VNFM,
+031 NFVO) into the same `doc`/`test`/`test_to_doc` tables. ETSI deliver
+publishes these only as PDF, so the script converts each PDF to the
+Markdown layout `text_extr.SCAS_Parser` expects (reconstructing headings
+from the embedded fonts and flattening the SCAS field labels, which use
+the same keywords as the 3GPP documents) and then appends them with
+`text_extr.DatabaseBuilder`.
+
+```bash
+./etsi_ingest.py --db scas.db                 # all editions of 028-031
+./etsi_ingest.py --db scas.db --specs 029 031 # selected documents
+./etsi_ingest.py --db scas.db --latest-only   # only the newest edition
+./etsi_ingest.py --db scas.db --cache-dir pdfs  # keep downloaded PDFs
+```
+
+Document metadata uses `doc_number` `NFV-SEC-<nnn>`, `doc_id`
+`NFV-SEC-<nnn>-<major>.<minor>.<patch>` and `release`/`mid_v`/`min_v`
+taken from the NFV release version (e.g. NFV-SEC 029 V5.3.1 →
+`NFV-SEC-029-5.3.1`, release 5.3.1). The database is append-only, so
+re-running a version is a no-op. Requires `pymupdf`.
 
 ## AIS N2 refinements and baseline-update reports
 

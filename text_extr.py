@@ -166,24 +166,32 @@ class SCAS_Parser(object):
     def parse_file(self, doc_file):
         self.doc.doc_file = doc_file
         with open(doc_file, "r") as f:
-            for i,l in enumerate(f.readlines()):
-                if self.end_of_content:
-                    break
-                
-                check_section_level(l, doc_file)
-                check_double_whitespace(l, doc_file)
+            self._parse_lines(f.readlines(), doc_file)
 
-                l = remove_markdown_syntax(l)
-                l = md_unescape(l)
+    def parse_text(self, text, doc_file=""):
+        """Parse markdown supplied as a string (no on-disk file needed)."""
+        self.doc.doc_file = doc_file
+        self._parse_lines(text.splitlines(), doc_file)
 
-                try:
-                    if self.parse_line(l):
-                        continue # line was consumed
-                except NameError as e:
-                    exit("Error for line: " + l, e)
+    def _parse_lines(self, lines, doc_file):
+        for i,l in enumerate(lines):
+            if self.end_of_content:
+                break
 
-                if self.multiline != None:
-                    self.multiline_text.append(l.strip(self.strip_pfx))
+            check_section_level(l, doc_file)
+            check_double_whitespace(l, doc_file)
+
+            l = remove_markdown_syntax(l)
+            l = md_unescape(l)
+
+            try:
+                if self.parse_line(l):
+                    continue # line was consumed
+            except NameError as e:
+                exit("Error for line: " + l, e)
+
+            if self.multiline != None:
+                self.multiline_text.append(l.strip(self.strip_pfx))
 
     def append_item(self, o, attr, val):
         attr_v = getattr(o, attr, None)
@@ -364,12 +372,16 @@ class MarkdownTable(object):
         "33521" : "NWDAF",
         "33522" : "SCP",
         "33523" : "split gNB",
+        "33524" : "Container",
         "33526" : "MnF",
         "33527" : "VirtNP3GPP",
         "33528" : "PCF",
         "33529" : "SMSF",
         "33530" : "UDR",
+        "33531" : "CAPIF",
         "33537" : "AKMA_AAnF",
+        "33546" : "NR Femto",
+        "33547" : "NR Femto SeGW",
         "33742" : "spit_gNB (draft)",
         "33818" : "VirtNP",
     }
@@ -476,30 +488,78 @@ class DatabaseBuilder(MarkdownTable):
         ("Expected format of evidence", "evidence_form")
         ])
 
+    def __init__(self, tree, doc_meta=None, db_path="scas.db"):
+        """doc_meta optionally overrides the metadata otherwise derived from
+        the 3GPP filename.  Recognised keys: doc_number, nf_name, doc_id,
+        version (release/mid_v/min_v are derived from version unless the
+        document number uses a non-3GPP dotted version)."""
+        super().__init__(tree)
+        self.doc_meta = doc_meta or {}
+        self.db_path = db_path
+
+    def _doc_metadata(self):
+        name = self.file_name.split(".md")[0]
+        m = self.doc_meta
+
+        version = m.get("version") or name.split("-")[-1]
+        doc_number = m.get("doc_number") or "-".join(name.split("-")[:-1])
+        nf_name = m.get("nf_name")
+        if nf_name is None:
+            nf_name = self.doc_nr_nf_name.get(doc_number, "")
+        doc_id = m.get("doc_id") or name
+
+        # 3GPP encodes the release as a letter ("33511-h00"); ETSI NFV-SEC
+        # uses a dotted major.minor.patch version.
+        if "." in version:
+            parts = version.split(".")
+            release = int(parts[0]) if parts[0].isdigit() else 0
+            mid_v = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+            min_v = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+        else:
+            # 3GPP version token: a release letter ("k10") or a legacy numeric
+            # version ("100" = 1.0.0, "020" = 0.2.0).
+            if version[0].isdigit():
+                release = int(version[0])
+            else:
+                release = ord(version[0]) - 87
+                if release < 0:
+                    release = 0
+            mid_v = version[1]
+            min_v = version[2]
+
+        return {
+            "doc_id": doc_id,
+            "doc_number": doc_number,
+            "nf_name": nf_name,
+            "release": release,
+            "mid_v": mid_v,
+            "min_v": min_v,
+            "version": version,
+        }
+
     def print(self):
-        con = sqlite3.connect("scas.db")
+        con = sqlite3.connect(self.db_path)
         cur = con.cursor()
         cur.execute("CREATE TABLE IF NOT EXISTS doc(doc_id PRIMARY KEY, doc_number, nf_name, release, mid_v, min_v, UNIQUE(doc_id))")
         cur.execute("CREATE TABLE IF NOT EXISTS test(test_id PRIMARY KEY, section_nr, section_title, threat_refs, test_name," \
                     "req_name, req_ref, req_desc, purpose, pre_conditions, exec_steps, exp_results, evidence_form, UNIQUE(test_id))")
         cur.execute("CREATE TABLE IF NOT EXISTS test_to_doc(doc_id, test_id, UNIQUE(doc_id, test_id))")
 
-        name = self.file_name.split('.md')[0]
-        nf_name = self.doc_nr_nf_name.get("-".join(name.split('-')[:-1]), "")
-        doc_number = "-".join(name.split('-')[:-1])
-        version = name.split('-')[-1]
-        release = ord(version[0]) - 87
-        if release < 0:
-            release = 0
-        mid_v = version[1]
-        min_v = version[2]
+        meta = self._doc_metadata()
+        doc_id = meta["doc_id"]
+        doc_number = meta["doc_number"]
+        nf_name = meta["nf_name"]
+        release = meta["release"]
+        mid_v = meta["mid_v"]
+        min_v = meta["min_v"]
 
-        cur.execute("SELECT * FROM doc WHERE doc_id=?", (name, ))
+        cur.execute("SELECT * FROM doc WHERE doc_id=?", (doc_id, ))
         if cur.fetchone() is not None:
-            logging.debug(f"Document {nf_name}: {name} already in database, skipping...")
+            logging.debug(f"Document {nf_name}: {doc_id} already in database, skipping...")
+            con.close()
             return
 
-        cur.execute("INSERT OR IGNORE INTO doc VALUES(?,?,?,?,?,?)", (name, doc_number, nf_name, release, mid_v, min_v))
+        cur.execute("INSERT OR IGNORE INTO doc VALUES(?,?,?,?,?,?)", (doc_id, doc_number, nf_name, release, mid_v, min_v))
         con.commit()
 
         log_msg_collector = []
@@ -534,34 +594,33 @@ class DatabaseBuilder(MarkdownTable):
                 old_section_nr = test[1]
                 test_counter = 2
 
-
             if len(test[1]) < 3:
-                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: section number missing or wrong, skipping...")
+                logging.warning(f"{nf_name}: {doc_id}: [{test[1]}] {test[2]}: section number missing or wrong, skipping...")
                 continue
             
             if len(test[4]) < 2:
-                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: test name is weird [{test[4]}]")
+                logging.warning(f"{nf_name}: {doc_id}: [{test[1]}] {test[2]}: test name is weird [{test[4]}]")
             
             if len(test[7]) == 0:
-                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty requirement description.")
+                logging.warning(f"{nf_name}: {doc_id}: [{test[1]}] {test[2]}: empty requirement description.")
                         
             if len(test[8]) == 0:
-                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty purpose.")
+                logging.warning(f"{nf_name}: {doc_id}: [{test[1]}] {test[2]}: empty purpose.")
             
             if len(test[9]) == 0:
-                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty pre-conditions.")
+                logging.warning(f"{nf_name}: {doc_id}: [{test[1]}] {test[2]}: empty pre-conditions.")
 
             if len(test[10]) == 0:
-                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty execution steps.")
+                logging.warning(f"{nf_name}: {doc_id}: [{test[1]}] {test[2]}: empty execution steps.")
 
             if len(test[11]) == 0:
-                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty expected results.")
+                logging.warning(f"{nf_name}: {doc_id}: [{test[1]}] {test[2]}: empty expected results.")
                 
             if len(test[12]) == 0:
-                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]}: empty format of evidence.")
+                logging.warning(f"{nf_name}: {doc_id}: [{test[1]}] {test[2]}: empty format of evidence.")
             
             if not(len(test[7]) != 0 or len(test[8]) != 0 or len(test[9]) != 0 or len(test[10]) != 0 or len(test[11]) != 0 or len(test[12]) != 0):
-                logging.warning(f"{nf_name}: {name}: [{test[1]}] {test[2]} seems to be empty, skipping...")
+                logging.warning(f"{nf_name}: {doc_id}: [{test[1]}] {test[2]} seems to be empty, skipping...")
                 continue
 
             m = hashlib.md5()
@@ -575,15 +634,16 @@ class DatabaseBuilder(MarkdownTable):
             if cur.fetchone() is not None:
                 logging.debug(f"Test [{test[1]}] {test[2]} already in database, skipping...")
             else:
-                log_msg_collector.append(f"{nf_name}: {name}: [{test[1]}] {test[2]}")
+                log_msg_collector.append(f"{nf_name}: {doc_id}: [{test[1]}] {test[2]}")
 
             cur.execute("INSERT OR IGNORE INTO test VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", tuple(test))
-            cur.execute("INSERT OR IGNORE INTO test_to_doc VALUES(?,?)", (name, test_hash))
+            cur.execute("INSERT OR IGNORE INTO test_to_doc VALUES(?,?)", (doc_id, test_hash))
             con.commit()
 
-        logging.info(f"{nf_name}: {name}: New Document ({len(log_msg_collector)} new/modified tests of {len(self.values)} total tests)")
+        logging.info(f"{nf_name}: {doc_id}: New Document ({len(log_msg_collector)} new/modified tests of {len(self.values)} total tests)")
         for test in log_msg_collector:
             logging.info(f"{test}")
+        con.close()
 
 
 def wrap_text(text: str) -> str:
